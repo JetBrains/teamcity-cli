@@ -5,7 +5,6 @@ import (
 	"io/fs"
 	"slices"
 
-	diagnosticssk "github.com/JetBrains/teamcity-skills/skills/diagnostics"
 	migratesk "github.com/JetBrains/teamcity-skills/skills/migrate-to-teamcity"
 	teamcityclisk "github.com/JetBrains/teamcity-skills/skills/teamcity-cli"
 	diagnosticssk "github.com/JetBrains/teamcity-skills/skills/teamcity-diagnostics"
