@@ -232,6 +232,7 @@ func customCommands() map[string]func(ts *testscript.TestScript, neg bool, args 
 		"wait_for_agent":   cmdWaitForAgent,
 		"start_hangserver": cmdStartHangServer,
 		"start_tlsserver":  cmdStartTLSServer,
+		"start_tlsproxy":   cmdStartTLSProxy,
 	}
 }
 
@@ -323,6 +324,22 @@ func cmdStartTLSServer(ts *testscript.TestScript, neg bool, args []string) {
 	srv.StartTLS()
 	ts.Defer(srv.Close)
 	ts.Setenv("TLS_URL", srv.URL)
+}
+
+// cmdStartTLSProxy exposes an untrusted HTTPS proxy and records any received request.
+func cmdStartTLSProxy(ts *testscript.TestScript, neg bool, args []string) {
+	if neg || len(args) != 0 {
+		ts.Fatalf("usage: start_tlsproxy")
+	}
+	requestFile := ts.MkAbs("proxy-request")
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = os.WriteFile(requestFile, []byte(r.Method), 0600)
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	srv.StartTLS()
+	ts.Defer(srv.Close)
+	ts.Setenv("TLS_PROXY_URL", strings.Replace(srv.URL, "https://", "https://test-user:dummy-password@", 1))
 }
 
 // cmdSleep pauses execution for the given duration.

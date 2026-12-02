@@ -1,0 +1,19 @@
+# --insecure must not bypass HTTPS proxy certificate verification.
+env XDG_CONFIG_HOME=$WORK/config
+env TEAMCITY_URL=
+env TEAMCITY_TOKEN=
+env TEAMCITY_GUEST=
+env TEAMCITY_NO_UPDATE=1
+start_tlsproxy
+env HTTPS_PROXY=$TLS_PROXY_URL
+env https_proxy=
+env NO_PROXY=
+env no_proxy=
+
+# A non-loopback target ensures ProxyFromEnvironment actually selects the proxy.
+# No CONNECT or credentials may reach the proxy's handler.
+! exec teamcity auth login --server https://teamcity.invalid --guest --insecure --json --no-input
+! exists proxy-request
+stderr 'TLS certificate error'
+stderr 'TLS certificate verification is disabled'
+! stdout 'TLS certificate verification'
