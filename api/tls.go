@@ -17,9 +17,19 @@ import (
 // WithInsecureTLS skips certificate verification for this server only, including login and API requests.
 func WithInsecureTLS(skip bool) ClientOption {
 	return func(c *Client) {
-		if skip {
-			c.HTTPClient.Transport = httpclient.InsecureTransport(c.BaseURL, c.HTTPClient.Transport)
+		if !skip {
+			return
 		}
+		if fallback, ok := c.HTTPClient.Transport.(*pemFallbackTransport); ok {
+			transport := &pemFallbackTransport{
+				platform: httpclient.InsecureTransport(c.BaseURL, fallback.platform),
+				pem:      httpclient.InsecureTransport(c.BaseURL, fallback.pem),
+			}
+			transport.usePEM.Store(fallback.usePEM.Load())
+			c.HTTPClient.Transport = transport
+			return
+		}
+		c.HTTPClient.Transport = httpclient.InsecureTransport(c.BaseURL, c.HTTPClient.Transport)
 	}
 }
 
@@ -52,6 +62,15 @@ func (t *pemFallbackTransport) RoundTrip(req *http.Request) (*http.Response, err
 		return t.pem.RoundTrip(req)
 	}
 	return resp, err
+}
+
+// CloseIdleConnections closes idle connections in both verification paths.
+func (t *pemFallbackTransport) CloseIdleConnections() {
+	for _, transport := range []http.RoundTripper{t.platform, t.pem} {
+		if closer, ok := transport.(interface{ CloseIdleConnections() }); ok {
+			closer.CloseIdleConnections()
+		}
+	}
 }
 
 // isPlatformTLSError reports whether err is a TLS error where the PEM fallback may help.

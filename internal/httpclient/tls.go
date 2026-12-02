@@ -18,7 +18,8 @@ func InsecureTransport(serverURL string, verified http.RoundTripper) http.RoundT
 	}
 	base, ok := verified.(*http.Transport)
 	if !ok {
-		base = http.DefaultTransport.(*http.Transport)
+		// Custom transports retain control of their own TLS policy and configuration.
+		return verified
 	}
 	return &originTLSTransport{
 		origin: origin, verified: verified, base: base.Clone(),
