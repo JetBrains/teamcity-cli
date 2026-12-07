@@ -152,8 +152,8 @@ func TestTipFor_Permission_AuthSourceBranches(t *testing.T) {
 		{"env", api.AuthSourceEnv, "TEAMCITY_TOKEN"},
 		{"build", api.AuthSourceBuild, "Build-level credentials"},
 		{"guest", api.AuthSourceGuest, "Guest access lacks"},
-		{"manual", api.AuthSourceManual, "Generate a new access token"},
-		{"unknown", api.AuthSourceUnknown, "Generate a new access token"},
+		{"manual", api.AuthSourceManual, "then run 'teamcity auth login --token <token>'"},
+		{"unknown", api.AuthSourceUnknown, "then run 'teamcity auth login --token <token>'"},
 	}
 
 	for _, tc := range tests {
