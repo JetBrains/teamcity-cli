@@ -42,9 +42,7 @@ func (p *Printer) setProgramStatus(sequence string) string {
 		return previous
 	}
 	w := p.ErrOut
-	if s, ok := w.(stopWriter); ok {
-		w = s.w // Status updates must not stop the activity spinner.
-	}
+	w = Unwrap(w) // Status updates must not stop the activity spinner.
 	f, ok := w.(*os.File)
 	if ok && term.IsTerminal(int(f.Fd())) {
 		_, _ = io.WriteString(w, sequence)

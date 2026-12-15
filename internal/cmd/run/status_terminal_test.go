@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -146,6 +147,9 @@ func TestRunProgramStatusTerminal(t *testing.T) {
 				return
 			}
 			assert.Regexp(t, `(?s)7501;state=working.*7501;state=`+tt.want, reports)
+			if slices.Contains(tt.args, "--logs") {
+				assert.Contains(t, reports, "q quit", "TUI never rendered the run view")
+			}
 			if tt.quit {
 				assert.True(t, sentQuit, "TUI never entered the alternate screen")
 				assert.NotContains(t, reports, "7501;state=done")
