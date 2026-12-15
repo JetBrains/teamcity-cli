@@ -2,9 +2,11 @@ package config
 
 import (
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -142,6 +144,35 @@ func TestLooselyTypedConfigStillLoads(T *testing.T) {
 
 	reloadFromDisk(T, home)
 	assert.Equal(T, "t", GetToken())
+}
+
+func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	both := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n  https://tc.example.com/bs:\n    token: lower\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(both), 0o600))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "upper", Get().Servers["https://tc.example.com/BS"].Token)
+	assert.Equal(T, "lower", Get().Servers["https://tc.example.com/bs"].Token)
+}
+
+func TestLegacyMixedCaseHostKeyIsLeftAlone(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	legacy := "default_server: https://TC.Example.com\nservers:\n  https://tc.example.com:\n    token: legacy-token\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(legacy), 0o600))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, []string{"https://tc.example.com"}, slices.Sorted(maps.Keys(Get().Servers)))
 }
 
 func TestLegacyLowercasedServerKeyMatchesDefaultServer(T *testing.T) {

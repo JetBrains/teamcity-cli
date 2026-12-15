@@ -114,3 +114,15 @@ func TestMixedCaseAliasSurvivesReload(t *testing.T) {
 	assert.True(t, ok, "have %v", GetAllAliases())
 	assert.Equal(t, "run list", exp)
 }
+
+func TestCaseDistinctAliasesKeepTheirValues(t *testing.T) {
+	saveCfgState(t)
+	home := t.TempDir()
+	reloadFromDisk(t, home)
+
+	require.NoError(t, AddAlias("RL", "run list"))
+	require.NoError(t, AddAlias("rl", "job list"))
+	reloadFromDisk(t, home)
+
+	assert.Equal(t, map[string]string{"RL": "run list", "rl": "job list"}, GetAllAliases())
+}

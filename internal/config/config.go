@@ -134,8 +134,8 @@ func loadCaseSensitiveMaps(c *Config) error {
 	if c.Servers == nil {
 		c.Servers = map[string]ServerConfig{}
 	}
-	// Older versions wrote server keys lowercased; restore the default server's spelling (also its keyring key).
-	if _, ok := c.Servers[c.DefaultServer]; !ok && c.DefaultServer != "" {
+	// Older versions wrote server keys lowercased; restore a canonical default server's spelling (also its keyring key), i.e. a case-sensitive context path.
+	if _, ok := c.Servers[c.DefaultServer]; !ok && c.DefaultServer != "" && NormalizeURL(c.DefaultServer) == c.DefaultServer {
 		for k, sc := range c.Servers {
 			if strings.EqualFold(k, c.DefaultServer) {
 				delete(c.Servers, k)
@@ -147,17 +147,22 @@ func loadCaseSensitiveMaps(c *Config) error {
 	return nil
 }
 
-// restoreKeyCase re-keys Viper's lowercased map entries with their spelling in the file, keeping Viper's decoded values.
+// restoreKeyCase re-keys entries with their spelling in the file, decoding each value from YAML so case-distinct keys keep their own values; Viper's weakly-typed value is the fallback.
 func restoreKeyCase[V any](m map[string]V, raw map[string]yaml.Node) map[string]V {
-	if m == nil {
-		return nil
+	if m == nil || raw == nil {
+		return m
 	}
-	out := maps.Clone(m)
-	for k := range raw {
-		if v, ok := m[strings.ToLower(k)]; ok {
-			delete(out, strings.ToLower(k))
-			out[k] = v
+	out := make(map[string]V, len(raw))
+	for k, node := range raw {
+		var v V
+		if node.Decode(&v) != nil {
+			fallback, ok := m[strings.ToLower(k)]
+			if !ok {
+				continue
+			}
+			v = fallback
 		}
+		out[k] = v
 	}
 	return out
 }
