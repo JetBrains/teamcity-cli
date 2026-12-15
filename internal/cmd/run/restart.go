@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"github.com/JetBrains/teamcity-cli/api"
 	"github.com/JetBrains/teamcity-cli/internal/cmdutil"
@@ -26,8 +25,8 @@ func newRunRestartCmd(f *cmdutil.Factory) *cobra.Command {
 		Long: `Re-queue a run with the same job, branch, and revision.
 
 The new run is a fresh build (new ID, new number) that reuses the
-original's source revisions; parameters come from the job's current settings. Use --watch to stream the
-restarted run until it completes.`,
+original's source revisions; parameters come from the job's current
+settings. Use --watch to stream the restarted run until it completes.`,
 		Args: cobra.ExactArgs(1),
 		Example: `  teamcity run restart 12345
   teamcity run restart 12345 --watch`,
@@ -95,5 +94,5 @@ func restartRevisions(ctx context.Context, client api.ClientInterface, id int) (
 	if err := json.Unmarshal(resp.Body, &src); err != nil {
 		return nil, err
 	}
-	return slices.DeleteFunc(src.Revisions.Revision, func(r api.Revision) bool { return r.VcsRootInstance == nil }), nil
+	return src.Revisions.Revision, nil
 }

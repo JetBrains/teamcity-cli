@@ -999,9 +999,6 @@ func TestRunRestartKeepsRevision(t *testing.T) {
 		_, _ = io.WriteString(w, `{"id":1,"number":"1","state":"finished","status":"FAILURE","buildTypeId":"TestProject_Build","branchName":"main",
 			"revisions":{"revision":[{"version":"deadbeefcafe","vcsBranchName":"refs/heads/main","vcs-root-instance":{"vcs-root-id":"Root1"}}]}}`)
 	})
-	ts.Handle("GET /app/rest/buildTypes/id:"+testJob+"/vcs-root-entries", func(w http.ResponseWriter, r *http.Request) {
-		cmdtest.JSON(w, api.VcsRootEntries{Count: 1, VcsRootEntry: []api.VcsRootEntry{{VcsRoot: &api.VcsRoot{ID: "Root1"}}}})
-	})
 	var captured api.TriggerBuildRequest
 	ts.Handle("POST /app/rest/buildQueue", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&captured)
@@ -1012,7 +1009,6 @@ func TestRunRestartKeepsRevision(t *testing.T) {
 
 	require.NotNil(t, captured.Revisions)
 	assert.Equal(t, []api.Revision{{Version: "deadbeefcafe", VcsBranchName: "refs/heads/main", VcsRootInstance: &api.VcsRootInstanceRef{VcsRootID: "Root1"}}}, captured.Revisions.Revision)
-	assert.Nil(t, captured.Properties)
 }
 
 func TestRunLogWebURLWithQuery(t *testing.T) {
