@@ -151,7 +151,7 @@ func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
 	home := T.TempDir()
 	dir := filepath.Join(home, ".config", "tc")
 	require.NoError(T, os.MkdirAll(dir, 0o700))
-	both := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n    ro: \"true\"\n  https://tc.example.com/bs:\n    token: lower\n    RO: \"false\"\n"
+	both := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n    RO: \"true\"\n  https://tc.example.com/bs:\n    token: lower\n    ro: \"false\"\n"
 	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(both), 0o600))
 
 	reloadFromDisk(T, home)
