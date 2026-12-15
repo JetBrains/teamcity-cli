@@ -1,7 +1,6 @@
 package api
 
 import (
-	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,21 +41,23 @@ func (c *Client) IssueGitHubAppInstallationToken(projectID, connectionID, repoUR
 	if err != nil {
 		return "", fmt.Errorf("failed to read response: %w", err)
 	}
-	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "application/json" {
-		return "", fmt.Errorf("%s answered with %q instead of JSON; a proxy in front of the server may require browser sign-in for it", endpoint, mediaType)
-	}
-
 	var result struct {
 		TokenID string `json:"tokenId"`
 		Message string `json:"message"`
 	}
 	_ = json.Unmarshal(body, &result)
-	if resp.StatusCode == http.StatusOK && result.TokenID != "" {
-		return result.TokenID, nil
-	}
 	// Current servers answer 404, the public docs say 400; match the message, not the status.
 	if strings.Contains(result.Message, "No personal access token") {
 		return "", ErrNoGitHubAppUserToken
 	}
-	return "", fmt.Errorf("installation token for %s (status %d): %s", repo, resp.StatusCode, cmp.Or(result.Message, strings.TrimSpace(string(body))))
+	if resp.StatusCode != http.StatusOK {
+		return "", c.TypedError(resp.StatusCode, body)
+	}
+	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "application/json" {
+		return "", fmt.Errorf("%s answered with %q instead of JSON; a proxy in front of the server may require browser sign-in for it", endpoint, mediaType)
+	}
+	if result.TokenID == "" {
+		return "", fmt.Errorf("installation token for %s: response has no tokenId", repo)
+	}
+	return result.TokenID, nil
 }

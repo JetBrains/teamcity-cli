@@ -262,3 +262,26 @@ func TestVcsCreateGitHubAppSuggestsTokenReuseOnFailure(t *testing.T) {
 	require.ErrorAs(t, err, &verr)
 	assert.Contains(t, verr.Suggestion(), "--token-id tc_token_id:CID_x:-1:installation")
 }
+
+func TestVcsCreateGitHubAppTypedErrors(t *testing.T) {
+	for status, cat := range map[int]api.Category{
+		http.StatusUnauthorized: api.CatAuth,
+		http.StatusForbidden:    api.CatPermission,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			ts := cmdtest.SetupMockClient(t)
+			ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				fmt.Fprintf(w, `{"status":%d,"message":"User is not a project admin"}`, status)
+			})
+
+			err := cmdtest.CaptureErr(t, ts.Factory, "project", "vcs", "create", "--project", "TestProject",
+				"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+
+			var uerr api.UserError
+			require.ErrorAs(t, err, &uerr)
+			assert.Equal(t, cat, uerr.Category())
+		})
+	}
+}
