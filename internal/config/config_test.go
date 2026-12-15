@@ -180,6 +180,35 @@ func TestLegacyMixedCaseHostUsesOldKeyringName(T *testing.T) {
 	assert.Equal(T, "kr-token", GetToken())
 }
 
+func TestLegacyDefaultPrefersExactContextPath(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	cfgYAML := "default_server: https://TC.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n  https://tc.example.com/bs:\n    token: lower\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(cfgYAML), 0o600))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "upper", GetToken())
+	assert.Equal(T, "lower", Get().Servers["https://tc.example.com/bs"].Token)
+}
+
+func TestMixedCaseHostNonDefaultServerIsCanonical(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	cfgYAML := "default_server: https://a.example.com\nservers:\n  https://a.example.com:\n    token: a\n  https://TC.Example.com/BS:\n    token: b\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(cfgYAML), 0o600))
+
+	reloadFromDisk(T, home)
+	T.Setenv(EnvServerURL, "https://tc.example.com/BS")
+	assert.Equal(T, "b", GetToken())
+}
+
 func TestServerFieldCaseStillDecodes(T *testing.T) {
 	saveCfgState(T)
 	T.Setenv(EnvToken, "")

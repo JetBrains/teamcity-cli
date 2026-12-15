@@ -141,23 +141,50 @@ func loadCaseSensitiveMaps(c *Config) error {
 	if c.Servers == nil {
 		c.Servers = map[string]ServerConfig{}
 	}
-	// Older versions wrote server keys lowercased while default_server (also the keyring name) kept its spelling; re-key it canonically and remember the old keyring name.
-	if d := c.DefaultServer; d != "" {
-		if _, ok := c.Servers[d]; !ok {
-			for k, sc := range c.Servers {
-				if strings.EqualFold(k, d) {
-					canon := NormalizeURL(d)
-					if canon != d {
-						sc.KeyringURL = cmp.Or(sc.KeyringURL, d)
-					}
-					delete(c.Servers, k)
-					c.Servers[canon], c.DefaultServer = sc, canon
-					break
-				}
+	canonicalizeServers(c)
+	return nil
+}
+
+// canonicalizeServers keys servers by NormalizeURL (lowercase host, case-sensitive path); a renamed entry keeps its old keyring name.
+func canonicalizeServers(c *Config) {
+	servers := make(map[string]ServerConfig, len(c.Servers))
+	for k, sc := range c.Servers {
+		canon := NormalizeURL(k)
+		if canon != k {
+			if _, taken := c.Servers[canon]; taken {
+				continue // the canonical spelling already has its own entry
+			}
+			sc.KeyringURL = cmp.Or(sc.KeyringURL, k)
+		}
+		servers[canon] = sc
+	}
+	c.Servers = servers
+	d := c.DefaultServer
+	if d == "" {
+		return
+	}
+	canon := NormalizeURL(d)
+	c.DefaultServer = canon
+	key := canon
+	if _, ok := servers[canon]; !ok {
+		// Older versions wrote keys fully lowercased; recover only an unambiguous case-insensitive match.
+		var match []string
+		for k := range servers {
+			if strings.EqualFold(k, canon) {
+				match = append(match, k)
 			}
 		}
+		if len(match) != 1 {
+			return
+		}
+		key = match[0]
 	}
-	return nil
+	sc := servers[key]
+	if d != key {
+		sc.KeyringURL = cmp.Or(sc.KeyringURL, d) // the old default_server spelling is the keyring name
+	}
+	delete(servers, key)
+	servers[canon] = sc
 }
 
 // restoreKeyCase re-keys entries with their spelling in the file; keys Viper merged by case get their own value, decoded with Viper's weak, case-insensitive rules.
