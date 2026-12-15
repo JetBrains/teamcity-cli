@@ -58,17 +58,6 @@ func TestExpandPositionalArgs(t *testing.T) {
 	}
 }
 
-func TestExpandShellArgsQuotesUserInput(t *testing.T) {
-	expansion := expandShellArgs("echo $1", []string{"hello world"})
-	assert.Equal(t, `echo 'hello world'`, expansion)
-
-	expansion = expandShellArgs("echo $1", []string{"it's a test"})
-	assert.Equal(t, `echo 'it'\''s a test'`, expansion)
-
-	expansion = expandShellArgs("echo $1", []string{"; rm -rf /"})
-	assert.Equal(t, `echo '; rm -rf /'`, expansion)
-}
-
 func TestAwesomeAliasesExpand(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -136,7 +125,7 @@ func TestShellAliasDoesNotRescanArgValues(t *testing.T) {
 		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &errOut},
 		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
 	}
-	cmd := newShellAliasCmd(f, "show", "printf '%s|' $1 $2")
+	cmd := newShellAliasCmd(f, "show", `printf '%s|' "$1" "$2"`)
 	err := cmd.RunE(cmd, []string{"a b", "$1"})
 	assert.NoError(t, err, "stderr=%q", errOut.String())
 	assert.Equal(t, "a b|$1|", out.String())
@@ -168,7 +157,22 @@ func TestShellAliasPreservesSpecialChars(t *testing.T) {
 		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &bytes.Buffer{}},
 		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
 	}
-	cmd := newShellAliasCmd(f, "show", "printf '%s|' $1 $2 $3")
+	cmd := newShellAliasCmd(f, "show", `printf '%s|' "$1" "$2" "$3"`)
 	require.NoError(t, cmd.RunE(cmd, []string{"it's ok", "a !", "50% *off* (#1)"}))
 	assert.Equal(t, "it's ok|a !|50% *off* (#1)|", out.String())
+}
+
+// Placeholders already quoted in the alias, like the documented notify-send example, keep the argument verbatim.
+func TestShellAliasQuotedPlaceholder(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires sh")
+	}
+	var out bytes.Buffer
+	f := &cmdutil.Factory{
+		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &bytes.Buffer{}},
+		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
+	}
+	cmd := newShellAliasCmd(f, "notify", `printf '%s' "Build $1 done"`)
+	require.NoError(t, cmd.RunE(cmd, []string{"main"}))
+	assert.Equal(t, "Build main done", out.String())
 }

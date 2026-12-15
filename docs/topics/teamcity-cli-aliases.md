@@ -37,7 +37,7 @@ teamcity alias set watchnotify '!teamcity run watch $1 && notify-send "Build $1 
 teamcity alias set faillog '!teamcity run list --status=failure --json | jq ".build[].id"'
 ```
 
-Shell aliases are evaluated through `sh` instead of being expanded directly.
+Shell aliases are evaluated through `sh` instead of being expanded directly. Arguments reach `sh` as positional parameters, so `$1` and `"$@"` follow normal shell quoting: write `"$1"` to keep an argument with spaces as one word.
 
 ## Listing aliases
 
