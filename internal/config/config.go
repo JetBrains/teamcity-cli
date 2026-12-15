@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"github.com/go-viper/mapstructure/v2"
 	"maps"
 	"net/url"
 	"os"
@@ -159,7 +160,7 @@ func loadCaseSensitiveMaps(c *Config) error {
 	return nil
 }
 
-// restoreKeyCase re-keys entries with their spelling in the file; only keys Viper merged by case get their value decoded from YAML.
+// restoreKeyCase re-keys entries with their spelling in the file; keys Viper merged by case get their own value, decoded with Viper's weak, case-insensitive rules.
 func restoreKeyCase[V any](m map[string]V, raw map[string]yaml.Node) map[string]V {
 	if m == nil || raw == nil {
 		return m
@@ -171,8 +172,9 @@ func restoreKeyCase[V any](m map[string]V, raw map[string]yaml.Node) map[string]
 	out := make(map[string]V, len(raw))
 	for k, node := range raw {
 		v, ok := m[strings.ToLower(k)]
+		var raw any
 		var own V
-		if folded[strings.ToLower(k)] > 1 && node.Decode(&own) == nil {
+		if folded[strings.ToLower(k)] > 1 && node.Decode(&raw) == nil && mapstructure.WeakDecode(raw, &own) == nil {
 			v, ok = own, true
 		}
 		if ok {

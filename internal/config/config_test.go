@@ -151,12 +151,14 @@ func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
 	home := T.TempDir()
 	dir := filepath.Join(home, ".config", "tc")
 	require.NoError(T, os.MkdirAll(dir, 0o700))
-	both := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n  https://tc.example.com/bs:\n    token: lower\n"
+	both := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n    ro: \"true\"\n  https://tc.example.com/bs:\n    token: lower\n    RO: \"false\"\n"
 	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(both), 0o600))
 
 	reloadFromDisk(T, home)
 	assert.Equal(T, "upper", Get().Servers["https://tc.example.com/BS"].Token)
 	assert.Equal(T, "lower", Get().Servers["https://tc.example.com/bs"].Token)
+	assert.True(T, Get().Servers["https://tc.example.com/BS"].RO)
+	assert.False(T, Get().Servers["https://tc.example.com/bs"].RO)
 }
 
 func TestLegacyMixedCaseHostUsesOldKeyringName(T *testing.T) {
