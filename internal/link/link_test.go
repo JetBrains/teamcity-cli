@@ -38,9 +38,18 @@ func TestServerResolveDeepestPath(t *testing.T) {
 	}
 
 	assert.Equal(t, PathScope{Project: "Mono", Job: "Mono_Build"}, s.Resolve("docs"))
-	assert.Equal(t, PathScope{Project: "API", Job: "Mono_Build"}, s.Resolve("services/api/handlers"))
+	assert.Equal(t, PathScope{Project: "API"}, s.Resolve("services/api/handlers"), "server-level job belongs to Mono, not API")
 	assert.Equal(t, PathScope{Project: "APIv2", Job: "APIv2_Build"}, s.Resolve("services/api/v2/internal"))
 	assert.Equal(t, PathScope{Project: "Mono", Job: "Mono_Build", Jobs: []string{"Web_Build", "Web_Deploy"}}, s.Resolve("web/components"))
+}
+
+func TestServerResolveProjectOverrideDropsInheritedJobs(t *testing.T) {
+	s := &Server{
+		URL: "https://a.example", Project: "A", Job: "A_Build", Jobs: []string{"A_Build", "A_Deploy"},
+		Paths: map[string]PathScope{"services/b": {Project: "B"}, "services/a": {Project: "A"}},
+	}
+	assert.Equal(t, PathScope{Project: "B"}, s.Resolve("services/b"))
+	assert.Equal(t, PathScope{Project: "A", Job: "A_Build", Jobs: []string{"A_Build", "A_Deploy"}}, s.Resolve("services/a"), "same project still inherits")
 }
 
 func TestMatchNormalizesURL(t *testing.T) {
@@ -52,6 +61,13 @@ func TestMatchNormalizesURL(t *testing.T) {
 	assert.Equal(t, "B", c.Match("https://b.example/").Project)
 	assert.Nil(t, c.Match("https://other.example"))
 	assert.Nil(t, c.Match(""))
+}
+
+func TestNormalizeURLTrimsSpaceBeforeSlash(t *testing.T) {
+	assert.Equal(t, "https://h.com", normalizeURL("https://H.com /"))
+	assert.Equal(t, "https://h.com", normalizeURL(normalizeURL("https://h.com\t/ /")))
+	c := &Config{Servers: []Server{{URL: "https://h.com", Project: "A"}}}
+	assert.NotNil(t, c.Match("https://h.com /"))
 }
 
 // TestUpsertScopeMerging covers all merge rules in one place: unspecified fields
