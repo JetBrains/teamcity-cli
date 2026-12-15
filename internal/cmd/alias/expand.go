@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/JetBrains/teamcity-cli/internal/cmdutil"
@@ -99,9 +101,29 @@ func newShellAliasCmd(f *cmdutil.Factory, name, expansion string) *cobra.Command
 			c.Stdin = f.IOStreams.In
 			c.Stdout = f.IOStreams.Out
 			c.Stderr = f.IOStreams.ErrOut
-			return c.Run()
+			err := c.Run()
+			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+				return &cmdutil.ExitError{Code: max(ee.ExitCode(), 1)} // -1 when killed by a signal
+			}
+			return err
 		},
 	}
+}
+
+var placeholderRE = regexp.MustCompile(`\$[1-9][0-9]*`)
+
+// substitute replaces in-range $N placeholders in one left-to-right pass, so substituted text is never rescanned.
+func substitute(s string, args []string, quote func(string) string, used []bool) string {
+	return placeholderRE.ReplaceAllStringFunc(s, func(m string) string {
+		k, err := strconv.Atoi(m[1:])
+		if err != nil || k > len(args) {
+			return m
+		}
+		if used != nil {
+			used[k-1] = true
+		}
+		return quote(args[k-1])
+	})
 }
 
 func expandArgs(expansion string, args []string) ([]string, error) {
@@ -110,15 +132,9 @@ func expandArgs(expansion string, args []string) ([]string, error) {
 		return nil, fmt.Errorf("failed to parse alias expansion: %w", err)
 	}
 	used := make([]bool, len(args))
+	identity := func(s string) string { return s }
 	for i, tok := range tokens {
-		for j := len(args) - 1; j >= 0; j-- {
-			placeholder := fmt.Sprintf("$%d", j+1)
-			if strings.Contains(tok, placeholder) {
-				tok = strings.ReplaceAll(tok, placeholder, args[j])
-				used[j] = true
-			}
-		}
-		tokens[i] = tok
+		tokens[i] = substitute(tok, args, identity, used)
 	}
 	for j, u := range used {
 		if !u {
@@ -129,11 +145,12 @@ func expandArgs(expansion string, args []string) ([]string, error) {
 }
 
 func expandShellArgs(expansion string, args []string) string {
-	for i := len(args) - 1; i >= 0; i-- {
-		placeholder := fmt.Sprintf("$%d", i+1)
-		expansion = strings.ReplaceAll(expansion, placeholder, shellwords.QuotePosix(args[i]))
-	}
-	return expansion
+	return substitute(expansion, args, shellQuote, nil)
+}
+
+// shellQuote single-quotes s for sh, writing each ' as '\” so any argument reaches the command unchanged.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func hasHelpFlag(args []string) bool {
