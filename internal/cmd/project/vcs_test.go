@@ -8,6 +8,7 @@ import (
 
 	"github.com/JetBrains/teamcity-cli/api"
 	"github.com/JetBrains/teamcity-cli/internal/cmdtest"
+	"github.com/JetBrains/teamcity-cli/internal/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -170,6 +171,112 @@ func TestVcsCreateJSON(t *testing.T) {
 			assert.Equal(t, "TestProject_NewRoot", root.ID)
 			assert.NotContains(t, out, "Created VCS root")
 			assert.NotContains(t, out, "Test the stored token")
+		})
+	}
+}
+
+func TestVcsCreateGitHubAppIssuesInstallationToken(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	var root api.VcsRoot
+	ts.Handle("POST /app/rest/vcs-roots", func(w http.ResponseWriter, r *http.Request) {
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&root))
+		root.ID = "TestProject_NewRoot"
+		cmdtest.JSON(w, root)
+	})
+	ts.Handle("POST /app/pipeline/repository/testConnection", func(w http.ResponseWriter, r *http.Request) {
+		t.Error("a GitHub App root is created from a stored token and is not tested by connection")
+	})
+	ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "TestProject", r.FormValue("projectId"))
+		assert.Equal(t, "PROJECT_EXT_1", r.FormValue("connectionId"))
+		assert.Equal(t, "my.repo", r.FormValue("repositoryName"))
+		assert.Equal(t, "my-repo", r.FormValue("tokenName"), "TeamCity accepts only [A-Za-z0-9_-] in token names")
+		cmdtest.JSON(w, map[string]string{"tokenId": "tc_token_id:CID_x:-1:installation"})
+	})
+
+	out := cmdtest.CaptureOutput(t, ts.Factory, "project", "vcs", "create", "--project", "TestProject",
+		"--url", "https://github.com/org/my.repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+
+	assert.Contains(t, out, "Created VCS root")
+	props := map[string]string{}
+	for _, p := range root.Properties.Property {
+		props[p.Name] = p.Value
+	}
+	assert.Equal(t, "ACCESS_TOKEN", props["authMethod"])
+	assert.Equal(t, "tc_token_id:CID_x:-1:installation", props["tokenId"])
+	assert.Equal(t, "oauth2", props["username"])
+	assert.NotContains(t, props, "secure:password")
+	assert.Empty(t, root.ConnectionID, "a connectionId makes the server replace the auth with the user's token")
+}
+
+func TestVcsCreateGitHubAppReportsLoginPage(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, "<html>Sign in</html>")
+	})
+
+	cmdtest.RunCmdWithFactoryExpectErr(t, ts.Factory, "may require browser sign-in",
+		"project", "vcs", "create", "--project", "TestProject",
+		"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+}
+
+func TestVcsCreateGitHubAppNeedsAuthorization(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			ts := cmdtest.SetupMockClient(t)
+			ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				fmt.Fprintf(w, `{"status":%d,"message":"No personal access token was provided via header X-TC-GitHub-PAT and no suitable value could be found in token storage either"}`, status)
+			})
+
+			cmdtest.RunCmdWithFactoryExpectErr(t, ts.Factory, "you have not authorized connection PROJECT_EXT_1",
+				"project", "vcs", "create", "--project", "TestProject",
+				"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+		})
+	}
+}
+
+func TestVcsCreateGitHubAppSuggestsTokenReuseOnFailure(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+		cmdtest.JSON(w, map[string]string{"tokenId": "tc_token_id:CID_x:-1:installation"})
+	})
+	ts.Handle("POST /app/rest/vcs-roots", func(w http.ResponseWriter, r *http.Request) {
+		cmdtest.Error(w, http.StatusForbidden, "You do not have \"Edit project\" permission in project TestProject")
+	})
+
+	err := cmdtest.CaptureErr(t, ts.Factory, "project", "vcs", "create", "--project", "TestProject",
+		"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+
+	assert.ErrorContains(t, err, "--token-id tc_token_id:CID_x:-1:installation")
+	var perr *api.PermissionError
+	assert.ErrorAs(t, err, &perr, "the creation error keeps its cause")
+	code, msg, _ := output.ClassifyError(err)
+	assert.Equal(t, output.JSONErrorCode(api.CatPermission), code)
+	assert.Contains(t, msg, "--token-id tc_token_id:CID_x:-1:installation", "the JSON envelope keeps the hint")
+}
+
+func TestVcsCreateGitHubAppTypedErrors(t *testing.T) {
+	for status, cat := range map[int]api.Category{
+		http.StatusUnauthorized: api.CatAuth,
+		http.StatusForbidden:    api.CatPermission,
+	} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			ts := cmdtest.SetupMockClient(t)
+			ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				fmt.Fprintf(w, `{"status":%d,"message":"User is not a project admin"}`, status)
+			})
+
+			err := cmdtest.CaptureErr(t, ts.Factory, "project", "vcs", "create", "--project", "TestProject",
+				"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+
+			var uerr api.UserError
+			require.ErrorAs(t, err, &uerr)
+			assert.Equal(t, cat, uerr.Category())
 		})
 	}
 }

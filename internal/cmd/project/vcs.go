@@ -2,6 +2,7 @@ package project
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
@@ -254,22 +255,23 @@ var authMethodValues = []string{
 }
 
 type vcsCreateOptions struct {
-	project      string
-	repoURL      string
-	name         string
-	branch       string
-	branchSpec   string
-	auth         string
-	username     string
-	password     string
-	stdin        bool
-	sshKeyName   string
-	keyPath      string
-	passphrase   string
-	connectionID string
-	tokenID      string
-	noTest       bool
-	json         bool
+	project       string
+	repoURL       string
+	name          string
+	branch        string
+	branchSpec    string
+	auth          string
+	username      string
+	password      string
+	stdin         bool
+	sshKeyName    string
+	keyPath       string
+	passphrase    string
+	connectionID  string
+	tokenID       string
+	issuedTokenID string // set when vcs create issued a GitHub App installation token
+	noTest        bool
+	json          bool
 }
 
 func newVcsCreateCmd(f *cmdutil.Factory) *cobra.Command {
@@ -282,7 +284,11 @@ func newVcsCreateCmd(f *cmdutil.Factory) *cobra.Command {
 
 In interactive mode, guides you through URL, name, and authentication setup.
 Tests the connection before creating unless --no-test is specified.
-Stored --token-id credentials must be tested in the TeamCity UI.`,
+Stored --token-id credentials must be tested in the TeamCity UI.
+
+With a GitHub App --connection-id, the root gets an installation token for the
+repository, scoped to the project, so it acts as the app rather than as you.
+Authorize the connection once first: teamcity project connection authorize <id> -p <project>.`,
 		Example: `  # Interactive wizard
   teamcity project vcs create
 
@@ -296,7 +302,10 @@ Stored --token-id credentials must be tested in the TeamCity UI.`,
   teamcity project vcs create --url https://github.com/org/repo.git --auth anonymous
 
   # Skip connection test
-  teamcity project vcs create --url https://github.com/org/repo.git --auth anonymous --no-test`,
+  teamcity project vcs create --url https://github.com/org/repo.git --auth anonymous --no-test
+
+  # GitHub App installation token, scoped to the project
+  teamcity project vcs create -p MyProject --url https://github.com/org/repo --connection-id PROJECT_EXT_1`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runVcsCreate(f, opts)
@@ -419,6 +428,13 @@ func runVcsCreate(f *cmdutil.Factory, opts *vcsCreateOptions) error {
 	}
 
 	created, err := client.CreateVcsRoot(root)
+	if err != nil && opts.issuedTokenID != "" {
+		// TeamCity has no API to revoke the stored token, so point retries at it instead of issuing another.
+		if ue, ok := errors.AsType[api.UserError](err); ok {
+			return &tokenReuseError{UserError: ue, tokenID: opts.issuedTokenID}
+		}
+		return fmt.Errorf("%s: %w", tokenReuseMsg(opts.issuedTokenID), err)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to create VCS root: %w", err)
 	}
@@ -428,6 +444,21 @@ func runVcsCreate(f *cmdutil.Factory, opts *vcsCreateOptions) error {
 	}
 	f.Printer.Success("Created VCS root %q (%s) in project %s", created.Name, created.ID, projectID)
 	return nil
+}
+
+// tokenReuseError names the already issued installation token on a failed create and keeps the cause's category.
+type tokenReuseError struct {
+	api.UserError
+	tokenID string
+}
+
+func (e *tokenReuseError) Error() string {
+	return tokenReuseMsg(e.tokenID) + ": " + e.UserError.Error()
+}
+func (e *tokenReuseError) Unwrap() error { return e.UserError }
+
+func tokenReuseMsg(tokenID string) string {
+	return "failed to create VCS root (to reuse its installation token, retry with --auth token --token-id " + tokenID + ")"
 }
 
 func resolveAuth(f *cmdutil.Factory, client api.ClientInterface, projectID, authMethod string, opts *vcsCreateOptions, interactive bool) ([]api.Property, api.TestConnectionRequest, error) {
@@ -554,17 +585,43 @@ func resolveAuth(f *cmdutil.Factory, client api.ClientInterface, projectID, auth
 			if err := cmdutil.Select(f.Printer, "Connection", options, &opts.connectionID); err != nil {
 				return nil, testReq, err
 			}
-		} else {
-			ptype, err := lookupConnectionProviderType(client, projectID, opts.connectionID)
+		}
+		ptype, err := lookupConnectionProviderType(client, projectID, opts.connectionID)
+		if err != nil {
+			return nil, testReq, err
+		}
+		if !vcsCapableProviders[ptype] {
+			return nil, testReq, api.Validation(
+				fmt.Sprintf("connection %s (%s) cannot back a VCS root", opts.connectionID, ptype),
+				"Use a GitHub/GitLab/Bitbucket/Azure DevOps/Space connection",
+			)
+		}
+		// The server would back a GitHub App root with the user's own token; an installation token acts as the app.
+		if ptype == "GitHubApp" {
+			issuer, ok := client.(interface {
+				IssueGitHubAppInstallationToken(projectID, connectionID, repoURL string) (string, error)
+			})
+			if !ok {
+				return nil, testReq, errors.New("client does not support GitHub App installation tokens")
+			}
+			tokenID, err := issuer.IssueGitHubAppInstallationToken(projectID, opts.connectionID, opts.repoURL)
+			if errors.Is(err, api.ErrNoGitHubAppUserToken) {
+				return nil, testReq, api.Validation(
+					"you have not authorized connection "+opts.connectionID,
+					fmt.Sprintf("Run 'teamcity project connection authorize %s -p %s', then retry", opts.connectionID, projectID),
+				)
+			}
 			if err != nil {
 				return nil, testReq, err
 			}
-			if !vcsCapableProviders[ptype] {
-				return nil, testReq, api.Validation(
-					fmt.Sprintf("connection %s (%s) cannot back a VCS root", opts.connectionID, ptype),
-					"Use a GitHub/GitLab/Bitbucket/Azure DevOps/Space connection",
-				)
-			}
+			opts.tokenID = tokenID
+			opts.issuedTokenID = tokenID
+			props = append(props,
+				api.Property{Name: "authMethod", Value: "ACCESS_TOKEN"},
+				api.Property{Name: "tokenId", Value: tokenID},
+				api.Property{Name: "username", Value: cmp.Or(opts.username, "oauth2")},
+			)
+			break
 		}
 		testReq.ConnectionID = opts.connectionID
 
