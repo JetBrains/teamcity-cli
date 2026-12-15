@@ -1,4 +1,4 @@
-"""Agent session events: the structure every check reads, and the parser for Harbor ATIF trajectories."""
+"""Parse Harbor ATIF trajectories into structured events."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 
 
 @dataclass
-class AgentEvents:
-    """Structured events extracted from one agent session."""
+class ClaudeEvents:
+    """Structured events extracted from a Claude Code session."""
 
     assistant_messages: list[str] = field(default_factory=list)
     tool_calls: list[dict] = field(default_factory=list)
@@ -45,7 +45,7 @@ class AgentEvents:
         }
 
 
-def _process_tool_call(events: AgentEvents, name: str, inp: dict) -> None:
+def _process_tool_call(events: ClaudeEvents, name: str, inp: dict) -> None:
     """Classify a tool call and update the appropriate event lists."""
     if name == "Bash":
         cmd = inp.get("command", "")
@@ -126,9 +126,9 @@ def _text(message) -> str:
     return ""
 
 
-def extract_events_atif(trajectory: dict) -> AgentEvents:
-    """Parse a Harbor ATIF trajectory into AgentEvents, so the same checks grade every harness."""
-    events = AgentEvents()
+def extract_events_atif(trajectory: dict) -> ClaudeEvents:
+    """Parse a Harbor ATIF trajectory into ClaudeEvents, so the same checks grade every harness."""
+    events = ClaudeEvents()
     for step in trajectory.get("steps", []):
         if step.get("source") != "agent":
             continue

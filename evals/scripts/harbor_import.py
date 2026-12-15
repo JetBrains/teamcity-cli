@@ -6,7 +6,7 @@ Each job directory under <jobs-dir> is one treatment and is named after it
 (CONTROL, CURRENT). The task comes from each trial's config.json, per-check results from its
 verifier output (checks.json), and efficiency metrics from its ATIF trajectory.
 
-Like the pytest runner, it also grades llm_grade tasks with the LLM judge when model
+It also grades llm_grade tasks with the LLM judge when model
 credentials are set, and sends every trial to Langfuse when LANGFUSE_* keys are set.
 Both run here, on the host, so no judge or Langfuse secrets enter the trial containers.
 """

@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 
 import checks
-from scaffold.events import AgentEvents
+from scaffold.events import ClaudeEvents
 from scaffold.runner import EvalRunner
 
 EVALS_ROOT = Path(__file__).resolve().parent.parent
@@ -23,7 +23,7 @@ import compare  # noqa: E402
 
 
 def runner_for(commands: list[str] | None = None, text: str = "", **events_kw) -> EvalRunner:
-    events = AgentEvents(commands_run=commands or [], **events_kw)
+    events = ClaudeEvents(commands_run=commands or [], **events_kw)
     if text:
         events.assistant_messages.append(text)
     return EvalRunner(events, task_name="unit")
