@@ -144,6 +144,10 @@ type ClientInterface interface {
 	CreateProjectFeature(projectID string, feat ProjectFeature) (*ProjectFeature, error)
 	DeleteProjectFeature(projectID, featureID string) error
 
+	OnboardingLoginCompleted(ctx context.Context) error
+	OnboardingPipelineCreated(ctx context.Context, req OnboardingPipelineCreatedRequest) error
+	OnboardingBuildQueued(ctx context.Context, req OnboardingBuildQueuedRequest) error
+
 	RawRequest(ctx context.Context, method, path string, body io.Reader, headers map[string]string) (*RawResponse, error)
 	NormalizePaginationPath(href string) string
 

@@ -22,12 +22,20 @@ const (
 	EventCreated   = "created"
 	EventSynced    = "synced"
 
-	EventManaged     = "managed"
-	EventGuideViewed = "guide.viewed"
+	EventManaged      = "managed"
+	EventGuideViewed  = "guide.viewed"
+	EventHookOffered  = "hook.offered"
+	EventHookAccepted = "hook.accepted"
+	EventHookDeclined = "hook.declined"
 
 	EventLinked = "linked"
 
 	EventCompleted = "completed"
+
+	EventAgentsDetected   = "agents.detected"
+	EventSandboxChecked   = "sandbox.checked"
+	EventHandoverStarted  = "handover.started"
+	EventHandoverFinished = "handover.finished"
 )
 
 const (
@@ -49,6 +57,30 @@ const (
 	MigrateValidationValid   = "valid"
 	MigrateValidationInvalid = "invalid"
 	MigrateValidationSkipped = "skipped"
+)
+
+const (
+	OnboardingRepositoryOwn  = "own"
+	OnboardingRepositoryDemo = "demo"
+)
+
+const (
+	OnboardingSandboxNotSandboxed = "not_sandboxed"
+	OnboardingSandboxAllowed      = "allowed"
+	OnboardingSandboxDeclined     = "declined"
+	OnboardingSandboxAllowFailed  = "allow_failed"
+)
+
+const (
+	OnboardingOutcomeSuccess             = "success"
+	OnboardingOutcomeNoCheckout          = "no_checkout"
+	OnboardingOutcomeHandoverDeclined    = "handover_declined"
+	OnboardingOutcomeSkillInstallFailure = "skill_install_failure"
+	OnboardingOutcomeAgentFailedToStart  = "agent_failed_to_start"
+	OnboardingOutcomeAgentInterrupted    = "agent_interrupted"
+	OnboardingOutcomeAgentError          = "agent_error"
+	OnboardingOutcomeRerunDeclined       = "handover_rerun_declined"
+	OnboardingOutcomeError               = "error"
 )
 
 const (

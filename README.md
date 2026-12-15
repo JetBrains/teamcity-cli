@@ -140,7 +140,7 @@ For a queued run, `teamcity run view <id>` reports agent and cloud-image compati
 | **config**   | `list`, `get`, `set`                                                                                                                                                                                                                                                                                            |
 | **alias**    | `set`, `list`, `delete`                                                                                                                                                                                                                                                                                         |
 | **skill**    | `list`, `install`, `remove`, `update`, `guide`                                                                                                                                                                                                                                                                  |
-| **update**   | Check for and install CLI updates (`--check`/`--json` for status only, `--yes` for non-interactive installation) |
+| **update**   | Check for and install CLI updates (`--check`/`--json` for status only, `--yes` to skip confirmation; Windows WinGet updates continue in a separate window with a 15-second limit for CLI exit) |
 
 Run `teamcity <command> --help` for usage, or see the [command reference](https://www.jetbrains.com/help/teamcity/teamcity-cli-commands.html).
 
@@ -157,6 +157,10 @@ teamcity skill guide             # print the guide that installed skills point t
 ```
 
 Installed skills are short stubs that tell the agent to run `teamcity skill guide`, so after a CLI upgrade agents read the instructions for the new version without reinstalling.
+
+After a green onboarding pipeline, the agent can offer to migrate remaining
+GitHub Actions jobs. Hook instructions load through `teamcity skill guide`
+after explicit consent; installation is optional.
 
 For **Claude Code**, you can install the `teamcity` plugin instead, which
 bundles these skills from
