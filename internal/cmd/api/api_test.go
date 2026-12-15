@@ -924,7 +924,7 @@ func TestAPISlurpFallsBackToSingleArrayKey(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		if page == 1 {
 			_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "nextHref": "/app/rest/testOccurrences?locator=build:1,start:1",
-				"testOccurrence": []map[string]string{{"id": "a"}}})
+				"prevHref": nil, "testOccurrence": []map[string]string{{"id": "a"}}})
 			return
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "testOccurrence": []map[string]string{{"id": "b"}}})

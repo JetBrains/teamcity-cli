@@ -365,9 +365,8 @@ func detectArrayKey(data []byte) (string, error) {
 	// Fall back to the only top-level array, e.g. testOccurrence or problemOccurrence.
 	found := ""
 	for key, raw := range obj {
-		var arr []json.RawMessage
-		if json.Unmarshal(raw, &arr) != nil {
-			continue
+		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
+			continue // null also unmarshals into a slice
 		}
 		if found != "" {
 			return "", nil
