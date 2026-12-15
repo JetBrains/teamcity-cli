@@ -39,6 +39,12 @@ type ServerConfig struct {
 	Guest       bool   `mapstructure:"guest,omitempty" yaml:"guest,omitempty"`
 	RO          bool   `mapstructure:"ro,omitempty" yaml:"ro,omitempty"`
 	TokenExpiry string `mapstructure:"token_expiry,omitempty" yaml:"token_expiry,omitempty"`
+	KeyringURL  string `mapstructure:"keyring_url,omitempty" yaml:"keyring_url,omitempty"` // legacy keyring name when it differs from the canonical URL
+}
+
+// keyringName is the keyring service holding this server's token.
+func (s ServerConfig) keyringName(serverURL string) string {
+	return keyringService(cmp.Or(s.KeyringURL, serverURL))
 }
 
 type Config struct {
@@ -134,35 +140,44 @@ func loadCaseSensitiveMaps(c *Config) error {
 	if c.Servers == nil {
 		c.Servers = map[string]ServerConfig{}
 	}
-	// Older versions wrote server keys lowercased; restore a canonical default server's spelling (also its keyring key), i.e. a case-sensitive context path.
-	if _, ok := c.Servers[c.DefaultServer]; !ok && c.DefaultServer != "" && NormalizeURL(c.DefaultServer) == c.DefaultServer {
-		for k, sc := range c.Servers {
-			if strings.EqualFold(k, c.DefaultServer) {
-				delete(c.Servers, k)
-				c.Servers[c.DefaultServer] = sc
-				break
+	// Older versions wrote server keys lowercased while default_server (also the keyring name) kept its spelling; re-key it canonically and remember the old keyring name.
+	if d := c.DefaultServer; d != "" {
+		if _, ok := c.Servers[d]; !ok {
+			for k, sc := range c.Servers {
+				if strings.EqualFold(k, d) {
+					canon := NormalizeURL(d)
+					if canon != d {
+						sc.KeyringURL = cmp.Or(sc.KeyringURL, d)
+					}
+					delete(c.Servers, k)
+					c.Servers[canon], c.DefaultServer = sc, canon
+					break
+				}
 			}
 		}
 	}
 	return nil
 }
 
-// restoreKeyCase re-keys entries with their spelling in the file, decoding each value from YAML so case-distinct keys keep their own values; Viper's weakly-typed value is the fallback.
+// restoreKeyCase re-keys entries with their spelling in the file; only keys Viper merged by case get their value decoded from YAML.
 func restoreKeyCase[V any](m map[string]V, raw map[string]yaml.Node) map[string]V {
 	if m == nil || raw == nil {
 		return m
 	}
+	folded := map[string]int{}
+	for k := range raw {
+		folded[strings.ToLower(k)]++
+	}
 	out := make(map[string]V, len(raw))
 	for k, node := range raw {
-		var v V
-		if node.Decode(&v) != nil {
-			fallback, ok := m[strings.ToLower(k)]
-			if !ok {
-				continue
-			}
-			v = fallback
+		v, ok := m[strings.ToLower(k)]
+		var own V
+		if folded[strings.ToLower(k)] > 1 && node.Decode(&own) == nil {
+			v, ok = own, true
 		}
-		out[k] = v
+		if ok {
+			out[k] = v
+		}
 	}
 	return out
 }
@@ -252,7 +267,7 @@ func GetTokenWithSource() (token, source string, keyringErr error) {
 
 	server, ok := cfg.Servers[serverURL]
 	if ok && server.User != "" {
-		t, err := keyringGet(keyringService(serverURL), server.User)
+		t, err := keyringGet(server.keyringName(serverURL), server.User)
 		if err == nil && t != "" {
 			return t, "keyring", nil
 		}
@@ -274,7 +289,7 @@ func GetTokenWithSource() (token, source string, keyringErr error) {
 func GetTokenForServer(serverURL string) (token, source string, keyringErr error) {
 	server, ok := cfg.Servers[serverURL]
 	if ok && server.User != "" {
-		t, err := keyringGet(keyringService(serverURL), server.User)
+		t, err := keyringGet(server.keyringName(serverURL), server.User)
 		if err == nil && t != "" {
 			return t, "keyring", nil
 		}
@@ -345,6 +360,9 @@ func serverConfigToMap(sc ServerConfig) map[string]any {
 	if sc.TokenExpiry != "" {
 		m["token_expiry"] = sc.TokenExpiry
 	}
+	if sc.KeyringURL != "" {
+		m["keyring_url"] = sc.KeyringURL
+	}
 	return m
 }
 
@@ -400,7 +418,7 @@ func resolveSymlink(path string) string {
 
 func RemoveServer(serverURL string) error {
 	if server, ok := cfg.Servers[serverURL]; ok && server.User != "" {
-		_ = keyringDelete(keyringService(serverURL), server.User)
+		_ = keyringDelete(server.keyringName(serverURL), server.User)
 	}
 
 	delete(cfg.Servers, serverURL)

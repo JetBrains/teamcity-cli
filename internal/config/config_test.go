@@ -2,11 +2,9 @@ package config
 
 import (
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"testing"
 
 	"github.com/spf13/viper"
@@ -161,18 +159,37 @@ func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
 	assert.Equal(T, "lower", Get().Servers["https://tc.example.com/bs"].Token)
 }
 
-func TestLegacyMixedCaseHostKeyIsLeftAlone(T *testing.T) {
+func TestLegacyMixedCaseHostUsesOldKeyringName(T *testing.T) {
+	saveCfgState(T)
+	keyringMockInit()
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	legacy := "default_server: https://TC.Example.com\nservers:\n  https://tc.example.com:\n    user: alice\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(legacy), 0o600))
+	require.NoError(T, keyringSet(keyringService("https://TC.Example.com"), "alice", "kr-token"))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "https://tc.example.com", GetServerURL())
+	assert.Equal(T, "kr-token", GetToken())
+	T.Setenv(EnvServerURL, "https://tc.example.com")
+	assert.Equal(T, "kr-token", GetToken())
+}
+
+func TestServerFieldCaseStillDecodes(T *testing.T) {
 	saveCfgState(T)
 	T.Setenv(EnvToken, "")
 	T.Setenv(EnvServerURL, "")
 	home := T.TempDir()
 	dir := filepath.Join(home, ".config", "tc")
 	require.NoError(T, os.MkdirAll(dir, 0o700))
-	legacy := "default_server: https://TC.Example.com\nservers:\n  https://tc.example.com:\n    token: legacy-token\n"
-	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(legacy), 0o600))
+	hand := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: t\n    RO: true\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(hand), 0o600))
 
 	reloadFromDisk(T, home)
-	assert.Equal(T, []string{"https://tc.example.com"}, slices.Sorted(maps.Keys(Get().Servers)))
+	assert.True(T, Get().Servers["https://tc.example.com/BS"].RO)
 }
 
 func TestLegacyLowercasedServerKeyMatchesDefaultServer(T *testing.T) {
