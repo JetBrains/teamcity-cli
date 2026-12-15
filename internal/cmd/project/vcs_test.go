@@ -230,16 +230,20 @@ func TestVcsCreateGitHubAppReportsLoginPage(t *testing.T) {
 }
 
 func TestVcsCreateGitHubAppNeedsAuthorization(t *testing.T) {
-	ts := cmdtest.SetupMockClient(t)
-	ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotFound)
-		fmt.Fprint(w, `{"status":404,"message":"No personal access token was provided via header X-TC-GitHub-PAT and no suitable value could be found in token storage either"}`)
-	})
+	for _, status := range []int{http.StatusNotFound, http.StatusBadRequest} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			ts := cmdtest.SetupMockClient(t)
+			ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				fmt.Fprintf(w, `{"status":%d,"message":"No personal access token was provided via header X-TC-GitHub-PAT and no suitable value could be found in token storage either"}`, status)
+			})
 
-	cmdtest.RunCmdWithFactoryExpectErr(t, ts.Factory, "you have not authorized connection PROJECT_EXT_1",
-		"project", "vcs", "create", "--project", "TestProject",
-		"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+			cmdtest.RunCmdWithFactoryExpectErr(t, ts.Factory, "you have not authorized connection PROJECT_EXT_1",
+				"project", "vcs", "create", "--project", "TestProject",
+				"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+		})
+	}
 }
 
 func TestVcsCreateGitHubAppSuggestsTokenReuseOnFailure(t *testing.T) {

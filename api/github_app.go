@@ -54,7 +54,8 @@ func (c *Client) IssueGitHubAppInstallationToken(projectID, connectionID, repoUR
 	if resp.StatusCode == http.StatusOK && result.TokenID != "" {
 		return result.TokenID, nil
 	}
-	if resp.StatusCode == http.StatusNotFound && strings.Contains(result.Message, "personal access token") {
+	// Current servers answer 404, the public docs say 400; match the message, not the status.
+	if strings.Contains(result.Message, "No personal access token") {
 		return "", ErrNoGitHubAppUserToken
 	}
 	return "", fmt.Errorf("installation token for %s (status %d): %s", repo, resp.StatusCode, cmp.Or(result.Message, strings.TrimSpace(string(body))))
