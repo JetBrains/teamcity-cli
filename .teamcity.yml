@@ -176,6 +176,7 @@ jobs:
           tail -n +2 coverage-guest.out >> coverage.out
   goreleaser:
     name: GoReleaser
+    runs-on: Ubuntu-24.04-Large
     allow-reuse: true
     steps:
       - type: script
