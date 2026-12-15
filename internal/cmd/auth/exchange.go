@@ -30,7 +30,7 @@ func ExchangeToken(f *cmdutil.Factory, serverURL, token string) (string, error) 
 	}
 
 	p.Progress("Exchanging onboarding token... ")
-	exchanged, err := newClient(token).ExchangeOneTimeToken("teamcity-cli-" + rand.Text())
+	exchanged, err := exchangeOneTimeToken(newClient(token))
 	if err != nil {
 		p.Info("%s", output.Red(output.Sym().Cross))
 		return "", exchangeError(err, serverURL)
@@ -56,6 +56,17 @@ func ExchangeToken(f *cmdutil.Factory, serverURL, token string) (string, error) 
 		p.Success("Token stored in system keyring")
 	}
 	return exchanged.Value, nil
+}
+
+// exchangeOneTimeToken trades the one-time token of client for a token limited to onboardingTokenPermissions.
+// Workaround for TW-105776 (CLI side: TW-105780); once the server restricts exchanged tokens, go back to the regular
+// request: client.ExchangeOneTimeToken on POST /app/rest/users/current/tokens with the name only, without the user id and permissions.
+func exchangeOneTimeToken(client *api.Client) (*api.Token, error) {
+	userID, err := client.GetCurrentUserID()
+	if err != nil {
+		return nil, err
+	}
+	return client.ExchangeOneTimeToken(userID, "teamcity-cli-"+rand.Text(), onboardingTokenPermissions)
 }
 
 // ErrExchangeRejected marks a 401 from the exchange endpoint (token used or expired), so callers may fall back to a saved login.

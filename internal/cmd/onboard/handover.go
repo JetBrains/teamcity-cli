@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/JetBrains/teamcity-cli/api"
+	"github.com/JetBrains/teamcity-cli/internal/analytics"
 	"github.com/JetBrains/teamcity-cli/internal/cmdutil"
 	"github.com/charmbracelet/huh"
 )
@@ -18,20 +20,31 @@ type agent struct {
 	name  string // instill agent name, as `teamcity skill install --agent` expects
 	label string
 	bin   string // executable looked up on PATH
-	// promptFlag passes the initial prompt to an interactive session; empty means a positional argument.
-	promptFlag string
+	// launchFlag goes right before the initial prompt, which is otherwise a positional argument.
+	launchFlag launchFlag
 	failTip    string // shown when the agent exits with an error
 	path       string // set by detectAgents
 	version    string // first line of `<bin> --version`, set by detectAgents
 }
 
+// launchFlag is a flag that starts the agent's interactive session; an empty name means none.
+type launchFlag struct {
+	name string
+	// ifListed passes the flag only when `<bin> --help` lists it, for a flag the session can do without.
+	ifListed bool
+}
+
 // supportedAgents are the only agents onboarding hands over to.
 var supportedAgents = []agent{
 	{name: "claude-code", label: "Claude Code", bin: "claude"},
-	{name: "codex", label: "Codex", bin: "codex"},
+	{
+		name: "codex", label: "Codex", bin: "codex",
+		// Codex's shared background server keeps the feature settings of the client that started it; a session that needs others stops to ask.
+		launchFlag: launchFlag{name: "--no-daemon", ifListed: true}, // older and future versions may not have it
+	},
 	{
 		name: "junie", label: "Junie", bin: "junie",
-		promptFlag: "--prompt", // a positional arg runs a non-interactive task
+		launchFlag: launchFlag{name: "--prompt"}, // a positional arg runs a non-interactive task
 		failTip:    "Older Junie CLI versions don't support --prompt; update Junie, then run it again",
 	},
 }
@@ -60,42 +73,61 @@ type handoverContext struct {
 	serverURL  string
 	projectID  string
 	repo       repository
-	authorized bool // a VCS root usable by projectID points at repo
+	authorized bool           // a VCS root usable by projectID points at repo
+	sandbox    sandboxOutcome // how the agent runs teamcity; see allowOutsideSandbox
 }
 
-// handOverToAgent passes the onboarding context (repo, its TeamCity project, VCS root status) to an AI agent to finish the setup.
+// confirm asks a yes/no question; tests replace it, since prompts need a terminal.
+var confirm = cmdutil.Confirm
+
+// handOverToAgent passes the onboarding context (repo, its TeamCity project, VCS root status) to the picked AI agent to finish the setup,
+// and tracks how the hand-over ended.
 func handOverToAgent(f *cmdutil.Factory, client api.ClientInterface, repo repository, projectID string, authorized bool, agents []agent) error {
+	outcome, err := handOver(f, client, repo, projectID, authorized, agents)
+	trackHandoverFinished(f, repositoryType(repo.source), outcome)
+	return err
+}
+
+// handOver runs the hand-over and returns how it ended, as a tracked outcome.
+func handOver(f *cmdutil.Factory, client api.ClientInterface, repo repository, projectID string, authorized bool, agents []agent) (string, error) {
 	// The agent works in the checkout, and per-project skills land there; a sample left uncloned has none.
 	if repo.dir == "" {
-		return api.Validation("the agent needs a local copy of the repository", "Rerun teamcity onboard and clone the sample repository")
+		return analytics.OnboardingOutcomeNoCheckout, api.Validation("the agent needs a local copy of the repository", "Rerun teamcity onboard and clone the sample repository")
 	}
 	ag, err := pickAgent(f, agents)
 	if err != nil {
-		return err
+		return promptOutcome(err, analytics.OnboardingOutcomeHandoverDeclined), err
 	}
 
 	// TODO: copy pending design review
 	proceed := true
-	if err := cmdutil.Confirm("Continue onboarding with "+ag.label+"?", &proceed); err != nil {
-		return err
+	if err := confirm("Continue onboarding with "+ag.label+"?", &proceed); err != nil {
+		return promptOutcome(err, analytics.OnboardingOutcomeHandoverDeclined), err
 	}
 	if !proceed {
-		return nil
+		return analytics.OnboardingOutcomeHandoverDeclined, nil
 	}
 
 	scope, err := promptSkillScope(f, repo)
 	if err != nil {
-		return err
+		return promptOutcome(err, analytics.OnboardingOutcomeHandoverDeclined), err
 	}
 	if err := installSkills(f, ag, scope, repo.dir); err != nil {
-		return err
+		return analytics.OnboardingOutcomeSkillInstallFailure, err
+	}
+	sandbox, err := allowOutsideSandbox(f, ag, repo.dir)
+	if err != nil {
+		return promptOutcome(err, analytics.OnboardingOutcomeHandoverDeclined), err
 	}
 
+	trackSandboxChecked(f, ag, sandbox.status)
+	trackHandoverStarted(f, repositoryType(repo.source), ag)
 	return launchAgent(f, ag, handoverContext{
 		serverURL:  client.ServerURL(),
 		projectID:  projectID,
 		repo:       repo,
 		authorized: authorized,
+		sandbox:    sandbox,
 	})
 }
 
@@ -133,6 +165,16 @@ func agentVersion(ctx context.Context, path string) (string, error) {
 	}
 	first, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
 	return first, nil
+}
+
+// agentHasFlag reports whether `path --help`, run within versionTimeout, lists flag.
+func agentHasFlag(ctx context.Context, path, flag string) bool {
+	ctx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "--help")
+	cmd.WaitDelay = time.Second // don't wait on children still holding stdout after the kill
+	out, err := cmd.Output()
+	return err == nil && slices.Contains(strings.Fields(string(out)), flag)
 }
 
 // pickAgent returns the only detected agent, or asks the user to pick one.

@@ -80,16 +80,17 @@ func (c *Client) GetPipelineYAML(id string) (string, error) {
 	return yaml, nil
 }
 
-// CreatePipeline creates a new pipeline in the given project with a VCS root.
+// CreatePipeline creates a new pipeline in the given project.
+// An empty vcsRootID creates the pipeline without a VCS root; such a pipeline runs only
+// personal builds with a patch of the local repository (run start --local-changes --personal).
 func (c *Client) CreatePipeline(parentProjectID, name, yaml, vcsRootID string) (*Pipeline, error) {
 	if c.ReadOnly {
 		return nil, fmt.Errorf("%w: POST /app/pipeline", ErrReadOnly)
 	}
 
-	req := CreatePipelineRequest{
-		Name:    name,
-		YAML:    yaml,
-		VcsRoot: &PipelineVcsRootRef{ExternalVcsRootID: vcsRootID},
+	req := CreatePipelineRequest{Name: name, YAML: yaml}
+	if vcsRootID != "" {
+		req.VcsRoot = &PipelineVcsRootRef{ExternalVcsRootID: vcsRootID}
 	}
 	body, err := json.Marshal(req)
 	if err != nil {
@@ -127,6 +128,7 @@ func (c *Client) UpdatePipelineYAML(id string, yamlContent string) error {
 			pipeline[key] = v
 		}
 	}
+	dropUnreadSecrets(pipeline["integrations"])
 
 	// Support both versions with a single body:
 	// pre-2026.2 reads the top-level fields, 2026.2+ reads the nested "pipeline" object.
@@ -142,6 +144,17 @@ func (c *Client) UpdatePipelineYAML(id string, yamlContent string) error {
 	path := "/app/pipeline/" + id
 	var result json.RawMessage
 	return c.post(c.ctx(), path, bytes.NewReader(body), &result)
+}
+
+// dropUnreadSecrets removes connection parameters the server returned as null: it never returns
+// secrets, and posting the null back would erase the stored value.
+func dropUnreadSecrets(integrations any) {
+	list, _ := integrations.([]any)
+	for _, item := range list {
+		integration, _ := item.(map[string]any)
+		params, _ := integration["parameters"].(map[string]any)
+		maps.DeleteFunc(params, func(_ string, v any) bool { return v == nil })
+	}
 }
 
 // GetBuildPipelineRun fetches pipeline run metadata for a build.

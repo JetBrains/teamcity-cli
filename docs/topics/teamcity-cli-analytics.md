@@ -33,6 +33,14 @@ TeamCity CLI sends anonymous usage statistics to JetBrains to show which command
 
 **For specific command groups** (build runs, agent sessions, pipeline operations, skill install/update, skill guide reads, REST API calls, login, link) the CLI also records some booleans and counts, for example, `is_personal` for `run start`, `error_count` for `pipeline validate`, `had_timeout` for `agent term`, and for `skill guide` the bundled skill name and whether the agent read the overview or a topic. The full schema is in [`internal/analytics/scheme.go`](https://github.com/JetBrains/teamcity-cli/blob/main/internal/analytics/scheme.go).
 
+**During `teamcity onboard`** the CLI also records:
+
+- Which supported AI agents it found (one boolean each for Claude Code, Codex, and Junie).
+- Whether the agent you picked would run TeamCity CLI commands in its sandbox, and how that step ended: `not_sandboxed`, `allowed`, `declined`, or `allow_failed`.
+- Whether the onboarded repository is your own or a sample (`own` or `demo`), which agent it launched, and how the hand-over to the agent ended, for example `success`, `handover_declined`, or `agent_interrupted`.
+
+`teamcity onboard` also reports to the TeamCity server you onboard to that you logged in, the ID of each pipeline the agent creates with `teamcity pipeline create`, and the ID of each run it starts with `teamcity run start`. The pipeline and run reports also say whether the repository is your own or a sample (`own` or `demo`). These reports go to your TeamCity server, not into the CLI's usage statistics. The server records them only if explicit consent to collect these usage statistics was given on the server. The CLI skips them when you opt out as described below.
+
 ## What we don't collect
 
 - Tokens, passwords, SSH keys, or anything stored in the keyring or `config.yml`.
