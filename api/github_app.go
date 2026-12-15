@@ -33,17 +33,9 @@ func (c *Client) IssueGitHubAppInstallationToken(projectID, connectionID, repoUR
 		"repositoryName": {repo},
 		"tokenName":      {tokenName},
 	}
-	resp, err := c.doRequestFull(c.ctx(), "POST", endpoint, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", "application/json")
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrReadOnly) {
+	body, status, contentType, err := c.postForm(endpoint, form)
+	if err != nil {
 		return "", err
-	}
-	if err != nil {
-		return "", &NetworkError{URL: c.BaseURL, Cause: err}
-	}
-	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", fmt.Errorf("failed to read response: %w", err)
 	}
 	var result struct {
 		TokenID string `json:"tokenId"`
@@ -54,14 +46,34 @@ func (c *Client) IssueGitHubAppInstallationToken(projectID, connectionID, repoUR
 	if strings.Contains(result.Message, "No personal access token") {
 		return "", ErrNoGitHubAppUserToken
 	}
-	if resp.StatusCode != http.StatusOK {
-		return "", c.TypedError(resp.StatusCode, body)
+	if status != http.StatusOK {
+		return "", c.TypedError(status, body)
 	}
-	if mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type")); mediaType != "application/json" {
+	if mediaType, _, _ := mime.ParseMediaType(contentType); mediaType != "application/json" {
 		return "", fmt.Errorf("%s answered with %q instead of JSON; a proxy in front of the server may require browser sign-in for it", endpoint, mediaType)
 	}
 	if result.TokenID == "" {
 		return "", fmt.Errorf("installation token for %s: response has no tokenId", repo)
 	}
 	return result.TokenID, nil
+}
+
+// postForm posts form to endpoint and returns the response; transport and read failures become NetworkError.
+func (c *Client) postForm(endpoint string, form url.Values) ([]byte, int, string, error) {
+	netErr := func(err error) error {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrReadOnly) {
+			return err
+		}
+		return &NetworkError{URL: c.BaseURL, Cause: err}
+	}
+	resp, err := c.doRequestFull(c.ctx(), "POST", endpoint, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", "application/json")
+	if err != nil {
+		return nil, 0, "", netErr(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, 0, "", netErr(err)
+	}
+	return body, resp.StatusCode, resp.Header.Get("Content-Type"), nil
 }
