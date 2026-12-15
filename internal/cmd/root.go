@@ -16,6 +16,7 @@ import (
 	"github.com/JetBrains/teamcity-cli/internal/cmd/job"
 	"github.com/JetBrains/teamcity-cli/internal/cmd/link"
 	migratecmd "github.com/JetBrains/teamcity-cli/internal/cmd/migrate"
+	"github.com/JetBrains/teamcity-cli/internal/cmd/onboard"
 	"github.com/JetBrains/teamcity-cli/internal/cmd/pipeline"
 	"github.com/JetBrains/teamcity-cli/internal/cmd/pool"
 	"github.com/JetBrains/teamcity-cli/internal/cmd/project"
@@ -88,17 +89,17 @@ Report issues:  https://jb.gg/tc/issues`,
 
 	cmd.PersistentPreRun = func(cmd *cobra.Command, args []string) {
 		f.InitOutput()
-		output.StartSpinner(f.Quiet)
 		if jsonOutputEnabled(cmd) {
 			f.JSONOutput = true
 		}
+		output.StartSpinner(f.Quiet || f.JSONOutput)
 		if cmd.Name() != "update" && f.UpdateNotice == nil {
 			f.UpdateNotice = update.CheckInBackground(f.Context(), f.Printer.ErrOut, f.Quiet)
 		}
 		setupAnalytics(f)
 	}
 
-	addGrouped(cmd, "core", run.NewCmd(f), job.NewCmd(f), project.NewCmd(f), pipeline.NewCmd(f), migratecmd.NewCmd(f))
+	addGrouped(cmd, "core", run.NewCmd(f), job.NewCmd(f), project.NewCmd(f), pipeline.NewCmd(f), migratecmd.NewCmd(f), onboard.NewCmd(f))
 	addGrouped(cmd, "infra", queue.NewCmd(f), agent.NewCmd(f), pool.NewCmd(f))
 	addGrouped(cmd, "config",
 		auth.NewCmd(f),

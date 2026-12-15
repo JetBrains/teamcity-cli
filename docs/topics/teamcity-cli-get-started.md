@@ -8,7 +8,7 @@ This guide walks you through installing TeamCity CLI, authenticating with a Team
 
 ### Prerequisites
 
-TeamCity CLI requires a running TeamCity server (version 2020.1 or later) to connect to. Some features may require newer TeamCity versions (for example, 2024.04 or later). No additional runtime dependencies are needed — the CLI is distributed as a standalone binary.
+TeamCity CLI requires a running TeamCity server (version 2020.1 or later) to connect to. Some features may require newer TeamCity versions (for example, 2024.04 or later). The CLI is a standalone binary with no additional runtime dependencies.
 
 ### Installation {id="installation"}
 
@@ -117,15 +117,6 @@ scoop install teamcity
 ```
 
 </tab>
-<tab title="npm">
-
-**npm (cross-platform):**
-
-```Shell
-npm install -g @jetbrains/teamcity-cli
-```
-
-</tab>
 </tabs>
 
 <chapter title="Build from source (advanced)" collapsible="true" default-state="collapsed">
@@ -162,7 +153,9 @@ teamcity --version
 
 Run `teamcity update` to check for a newer release and confirm installation. Use `teamcity update --yes` to install without prompting, including in non-interactive scripts. Use `teamcity update --check` or `teamcity update --json` to report status without installing.
 
-Homebrew, Scoop, Winget, Chocolatey, and npm installations update through their package manager. Unmanaged macOS/Linux binaries update at the current executable's location, including custom directories and symlink targets. The updater checks the release archive's SHA-256 against the published checksum, verifies the new binary's version, then replaces the old file. Failed downloads and verification leave the installed binary unchanged; the updater never runs sudo or a downloaded shell script.
+Homebrew, Scoop, Winget, and Chocolatey installations update through their package manager. Unmanaged macOS/Linux binaries update at the current executable's location, including custom directories and symlink targets. The updater checks the release archive's SHA-256 against the published checksum, verifies the new binary's version, then replaces the old file. Failed downloads and verification leave the installed binary unchanged; the updater never runs sudo or a downloaded shell script.
+
+On Windows, WinGet updates continue in a separate PowerShell window after the CLI exits and releases its executable. The updater cancels the update if the CLI has not exited within 15 seconds. The CLI waits until that window is ready and prints the update log path. Exit code 0 confirms that the update was handed off; check the window or log for the installation result. The window stays open so you can read any errors. Scripts that need the installation's exit code should run `winget upgrade --id JetBrains.TeamCityCLI --exact --source winget` directly.
 
 Go installs, Linux distro packages, and unmanaged Windows binaries currently show manual update instructions. A package-manager release may lag the GitHub release; run `teamcity --version` after updating to check what was installed.
 
@@ -214,7 +207,7 @@ TeamCity CLI uses shorter names for TeamCity concepts. Knowing these mappings wi
         <code-block lang="Shell">teamcity run list</code-block>
     </def>
     <def title="Job" id="term-job">
-        A build configuration — the set of instructions that define how to run a build. Job IDs look like <code>MyProject_Build</code>.
+        A build configuration: the set of instructions that define how to run a build. Job IDs look like <code>MyProject_Build</code>.
         <code-block lang="Shell">teamcity job list</code-block>
     </def>
     <def title="Project" id="term-project">
@@ -376,13 +369,13 @@ teamcity project view MyProject --web
 
 <deflist>
     <def title="Shell completion">
-        Set up tab completion for Bash, Zsh, Fish, or PowerShell — see <a href="teamcity-cli-configuration.md#Shell+completion">Configuration</a>.
+        Set up tab completion for Bash, Zsh, Fish, or PowerShell. See <a href="teamcity-cli-configuration.md#Shell+completion">Configuration</a>.
     </def>
     <def title="Authentication">
         Learn about <a href="teamcity-cli-authentication.md">authentication methods</a> including multi-server setup and CI/CD usage.
     </def>
     <def title="Managing runs">
-        Go deeper with <a href="teamcity-cli-managing-runs.md">build management</a> — artifacts, personal builds, pinning, tagging, and more.
+        Go deeper with <a href="teamcity-cli-managing-runs.md">build management</a>: artifacts, personal builds, pinning, and tagging.
     </def>
     <def title="Aliases">
         Set up <a href="teamcity-cli-aliases.md">custom shortcuts</a> for frequently used commands.

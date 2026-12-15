@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +13,7 @@ import (
 	"github.com/charmbracelet/huh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 )
 
 // TestPkceCodeChallenge_RFC7636Vector pins the verifier→challenge derivation against the RFC 7636 §B worked example.
@@ -21,7 +23,7 @@ func TestPkceCodeChallenge_RFC7636Vector(t *testing.T) {
 	const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
 	const want = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 
-	got := pkceCodeChallenge(verifier)
+	got := oauth2.S256ChallengeFromVerifier(verifier)
 	assert.Equal(t, want, got, "RFC 7636 §B test vector failed — PKCE is broken")
 }
 
@@ -30,7 +32,7 @@ var verifierAlphabet = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 func TestPkceScopePicker(t *testing.T) {
 	t.Parallel()
 	for _, extra := range []string{"", "EDIT_VERSIONED_SETTINGS", "CHANGE_SERVER_SETTINGS"} {
-		t.Run("optional="+extra, func(t *testing.T) {
+		t.Run("toggle="+extra, func(t *testing.T) {
 			selected := api.DefaultScopes()
 			picker := newPkceScopePicker(&selected)
 			picker.WithKeyMap(huh.NewDefaultKeyMap())
@@ -43,7 +45,9 @@ func TestPkceScopePicker(t *testing.T) {
 			}
 			_, _ = picker.Update(tea.KeyMsg{Type: tea.KeyEnter})
 			want := api.DefaultScopes()
-			if extra != "" {
+			if extra == "EDIT_VERSIONED_SETTINGS" {
+				want = slices.DeleteFunc(want, func(scope string) bool { return scope == extra })
+			} else if extra != "" {
 				want = append(want, extra)
 			}
 			assert.ElementsMatch(t, want, selected)
@@ -62,8 +66,7 @@ func TestGeneratePkceVerifier_RFC7636Constraints(t *testing.T) {
 	seen := make(map[string]struct{}, samples)
 
 	for range samples {
-		v, err := generatePkceVerifier()
-		require.NoError(t, err)
+		v := oauth2.GenerateVerifier()
 		assert.Len(t, v, 43, "verifier must be 43 chars (32 raw bytes, base64url no-padding)")
 		assert.True(t, verifierAlphabet.MatchString(v), "verifier %q has illegal chars", v)
 

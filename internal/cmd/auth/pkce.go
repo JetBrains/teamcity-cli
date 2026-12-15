@@ -2,9 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"maps"
@@ -18,6 +15,7 @@ import (
 	"github.com/JetBrains/teamcity-cli/internal/output"
 	"github.com/JetBrains/teamcity-cli/internal/version"
 	"github.com/charmbracelet/huh"
+	"golang.org/x/oauth2"
 )
 
 const authCodeLifetime = 5 * time.Minute
@@ -25,10 +23,7 @@ const authCodeLifetime = 5 * time.Minute
 // attemptPkceLogin probes for PKCE support, lets the user pick which scopes to grant, then runs the browser flow.
 func attemptPkceLogin(ctx context.Context, p *output.Printer, serverURL string) (token, validUntil string) {
 	client := api.NewGuestClient(serverURL, api.WithVersion(version.String()))
-	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	enabled, _ := client.IsPkceEnabled(pctx)
-	cancel()
-	if !enabled {
+	if !pkceEnabled(ctx, client) {
 		return "", ""
 	}
 	scopes := selectPkceScopes()
@@ -36,13 +31,50 @@ func attemptPkceLogin(ctx context.Context, p *output.Printer, serverURL string) 
 		p.Info("Skipping browser login, entering token manually...")
 		return "", ""
 	}
-	resp, err := runPkceLogin(ctx, p, client, scopes)
+	resp, err := runPkceLogin(ctx, p, client, scopes, announceAuthorizeURL(p))
 	if err != nil {
 		p.Warn("Browser auth failed: %v", err)
 		p.Info("Falling back to manual token entry...")
 		return "", ""
 	}
 	return resp.AccessToken, resp.ValidUntil
+}
+
+// webLogin runs the browser flow with the default scopes and no prompts or fallback, so callers without a terminal can drive it.
+func webLogin(ctx context.Context, p *output.Printer, serverURL string, announce func(authURL string, opened bool)) (*api.TokenResponse, error) {
+	client := api.NewGuestClient(serverURL, api.WithVersion(version.String()))
+	if !pkceEnabled(ctx, client) {
+		return nil, api.Validation(
+			"browser sign-in is not available on "+serverURL,
+			"Requires TeamCity 2026.1+ with PKCE enabled; use --token instead",
+		)
+	}
+	resp, err := runPkceLogin(ctx, p, client, api.DefaultScopes(), announce)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		return nil, api.Validation(fmt.Sprintf("browser sign-in failed: %v", err), "Run the command again, or use --token")
+	}
+	return resp, nil
+}
+
+func pkceEnabled(ctx context.Context, client *api.Client) bool {
+	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	enabled, _ := client.IsPkceEnabled(pctx)
+	return enabled
+}
+
+// announceAuthorizeURL prints the authorization URL on its own line, even with --quiet, so it can be opened manually.
+func announceAuthorizeURL(p *output.Printer) func(string, bool) {
+	return func(authURL string, opened bool) {
+		if !opened {
+			p.Warn("Could not open browser automatically")
+		}
+		p.Info("  %s Approve access in TeamCity:", output.Yellow(output.Sym().Arrow))
+		_, _ = fmt.Fprintln(p.Out, authURL)
+	}
 }
 
 // describeScope returns the server description of scope with the raw scope name appended faintly for auditability.
@@ -90,11 +122,8 @@ func newPkceScopePicker(selected *[]string) *huh.MultiSelect[string] {
 }
 
 // runPkceLogin orchestrates the browser-based PKCE auth flow with the given scopes and returns the minted access token.
-func runPkceLogin(parent context.Context, p *output.Printer, client *api.Client, scopes []string) (*api.TokenResponse, error) {
-	verifier, err := generatePkceVerifier()
-	if err != nil {
-		return nil, fmt.Errorf("generate code verifier: %w", err)
-	}
+func runPkceLogin(parent context.Context, p *output.Printer, client *api.Client, scopes []string, announce func(authURL string, opened bool)) (*api.TokenResponse, error) {
+	verifier := oauth2.GenerateVerifier()
 	state, err := browserflow.GenerateState()
 	if err != nil {
 		return nil, fmt.Errorf("generate state: %w", err)
@@ -107,22 +136,24 @@ func runPkceLogin(parent context.Context, p *output.Printer, client *api.Client,
 
 	port := listener.Addr().(*net.TCPAddr).Port
 	redirectURI := fmt.Sprintf("http://localhost:%d%s", port, browserflow.DefaultCallbackPath)
-	authURL := api.BuildAuthorizeURL(client.BaseURL, redirectURI, pkceCodeChallenge(verifier), state, scopes)
+	authURL := api.BuildAuthorizeURL(client.BaseURL, redirectURI, oauth2.S256ChallengeFromVerifier(verifier), state, scopes)
 
 	opening := fmt.Sprintf("Opening browser to authenticate with %d permissions...", len(scopes))
 	if total := len(api.KnownPermissions); len(scopes) < total {
 		opening = fmt.Sprintf("Opening browser to authenticate with %d of %d permissions...", len(scopes), total)
 	}
 	p.Info("%s", opening)
-	_, _ = fmt.Fprintf(p.Out, "  %s Approve access in TeamCity\n", output.Yellow(output.Sym().Arrow))
 
 	result, err := browserflow.Run(parent, browserflow.Options{
-		Listener:     listener,
-		State:        state,
-		OpenURL:      authURL,
+		Listener: listener,
+		State:    state,
+		OpenURL:  authURL,
+		Open: func(u string) error {
+			announce(u, cmdutil.OpenInBrowser(u) == nil)
+			return nil
+		},
 		CallbackPath: browserflow.DefaultCallbackPath,
 		Timeout:      authCodeLifetime,
-		Logger:       p,
 	})
 	if err != nil {
 		return nil, err
@@ -132,19 +163,4 @@ func runPkceLogin(parent context.Context, p *output.Printer, client *api.Client,
 	exchangeCtx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	return client.ExchangeCodeForToken(exchangeCtx, result.Code, verifier, redirectURI)
-}
-
-// generatePkceVerifier returns 32 random bytes encoded as base64url, satisfying RFC 7636 §4.1.
-func generatePkceVerifier() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", fmt.Errorf("generate random bytes: %w", err)
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
-// pkceCodeChallenge returns the SHA256 base64url challenge for a PKCE verifier per RFC 7636 §4.2.
-func pkceCodeChallenge(verifier string) string {
-	h := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(h[:])
 }

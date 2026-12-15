@@ -124,12 +124,30 @@ func SampleEvents() []fus.LogEvent {
 			"action": SkillActionInstall, "agent": "claude_code", "scope": SkillScopeProject,
 			"is_auto_detected": true, "is_success": true,
 		}),
+		mk(GroupSkill, EventGuideViewed, false, map[string]any{
+			"skill": "teamcity-cli", "is_overview": true, "is_success": true,
+		}),
+		mk(GroupSkill, EventHookOffered, false, map[string]any{"skill": "teamcity-migrate-remaining-gha"}),
+		mk(GroupSkill, EventHookAccepted, false, map[string]any{"skill": "teamcity-migrate-remaining-gha"}),
+		mk(GroupSkill, EventHookDeclined, false, map[string]any{"skill": "teamcity-migrate-remaining-gha"}),
 		mk(GroupWorkspace, EventLinked, false, map[string]any{
 			"source": WorkspaceSourceFlag, "is_ambiguous": false, "is_subdir": true,
 		}),
 		mk(GroupMigrate, EventCompleted, false, map[string]any{
 			"source": MigrateSourceGitHubActions, "outcome": MigrateOutcomeClean,
 			"validation_status": MigrateValidationValid, "is_dry_run": false,
+		}),
+		mk(GroupOnboarding, EventAgentsDetected, false, map[string]any{
+			"has_claude_code": true, "has_codex": false, "has_junie": true,
+		}),
+		mk(GroupOnboarding, EventSandboxChecked, false, map[string]any{
+			"agent": "claude_code", "status": OnboardingSandboxAllowFailed,
+		}),
+		mk(GroupOnboarding, EventHandoverStarted, false, map[string]any{
+			"repository": OnboardingRepositoryOwn, "agent": "codex",
+		}),
+		mk(GroupOnboarding, EventHandoverFinished, false, map[string]any{
+			"repository": OnboardingRepositoryDemo, "outcome": OnboardingOutcomeRerunDeclined,
 		}),
 	}
 }

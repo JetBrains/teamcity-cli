@@ -19,7 +19,7 @@ teamcity auth login
 This starts an interactive flow:
 
 1. Enter your TeamCity server URL (for example, `https://teamcity.example.com`).
-2. The CLI opens your browser to approve access directly using the OAuth PKCE flow — no token copying needed.
+2. The CLI opens your browser to approve access using the OAuth PKCE flow, so you don't have to copy a token.
 3. If your server runs a TeamCity version older than 2026.1, it does not support the PKCE flow. In this case, the CLI guides you to the TeamCity __Access Tokens__ page so you can create and paste a token manually.
 4. The CLI validates the token and stores it securely.
 
@@ -66,6 +66,24 @@ $ teamcity auth status
 > If browser-based login is unavailable, the CLI falls back to manual access token login automatically.
 >
 {style="note"}
+
+#### Browser login from scripts and apps
+{id="pkce-web"}
+
+Browser-based login normally needs an interactive terminal. To start it from a script or a desktop app, pass `--web`:
+
+```Shell
+teamcity auth login --server https://teamcity.example.com --web --json
+```
+
+With `--web`, the CLI never prompts, even in a terminal: it requests the default permissions, prints the authorization URL on its own line, waits for the browser callback, and stores the token. If the server does not support PKCE or the login fails, the command exits with a non-zero code instead of falling back to manual token entry. With `--json`, the CLI writes one JSON object per line:
+
+```Shell
+{"event":"authorize","url":"https://teamcity.example.com/pkce/authorize.html?...","browser_opened":true}
+{"event":"login","server":"https://teamcity.example.com","auth_method":"token","user":{"id":1,"username":"john.doe","name":"John Doe"},"token_storage":"keyring","token_expiry":"2026-04-24T10:00:00Z"}
+```
+
+Show the `url` to the user when `browser_opened` is `false`.
 
 ### Access token login
 
@@ -119,7 +137,7 @@ Guest authentication provides read-only access. It uses the `/guestAuth/` API pr
 
 <img src="auth-login.gif" alt="Authenticating with guest access" border-effect="rounded"/>
 
-> Guest access must be [enabled in the TeamCity server settings](https://www.jetbrains.com/help/teamcity/enabling-guest-login.html). Otherwise, the login will fail.
+> Guest access must be [enabled in the TeamCity server settings](enabling-guest-login.md). Otherwise, the login will fail.
 >
 {style="note"}
 
@@ -288,13 +306,13 @@ set TEAMCITY_GUEST=1
 </tabs>
 
 Environment variables take precedence over the configuration file and keyring.
-If you set `TEAMCITY_URL`, set `TEAMCITY_TOKEN` for that same URL too — `TEAMCITY_URL` alone bypasses stored credentials from `teamcity auth login`. To use stored credentials, leave `TEAMCITY_URL` unset.
+If you set `TEAMCITY_URL`, set `TEAMCITY_TOKEN` for that same URL too. `TEAMCITY_URL` alone bypasses stored credentials from `teamcity auth login`. To use stored credentials, leave `TEAMCITY_URL` unset.
 
 > To restrict the CLI to read-only operations (no builds triggered, no data modified), set `TEAMCITY_RO=1`. See [Read-only mode](teamcity-cli-scripting.md#Read-only+mode).
 >
 {style="tip"}
 
-> Do not pass tokens as command-line flags in scripts — they may appear in process listings and shell history. Use environment variables instead.
+> Do not pass tokens as command-line flags in scripts. They may appear in process listings and shell history. Use environment variables instead.
 >
 {style="warning"}
 
