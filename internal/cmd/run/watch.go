@@ -140,8 +140,22 @@ func doRunWatch(f *cmdutil.Factory, runID string, opts *runWatchOptions) (resErr
 		resErr = nil
 	}()
 
+	// stopped reports why ctx ended: ExitTimeout on --timeout, nil on interrupt.
+	stopped := func() error {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return nil
+		}
+		if !opts.json {
+			_, _ = fmt.Fprintf(p.Out, "\n%s Timeout exceeded\n", output.Red(output.Sym().Cross))
+		}
+		return &cmdutil.ExitError{Code: cmdutil.ExitTimeout}
+	}
+
 	build, err := client.GetBuild(ctx, runID)
 	if err != nil {
+		if ctx.Err() != nil {
+			return stopped()
+		}
 		return err
 	}
 	lastBuild = build
@@ -163,18 +177,15 @@ func doRunWatch(f *cmdutil.Factory, runID string, opts *runWatchOptions) (resErr
 	for {
 		select {
 		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				if !opts.json {
-					_, _ = fmt.Fprintf(p.Out, "\n%s Timeout exceeded\n", output.Red(output.Sym().Cross))
-				}
-				return &cmdutil.ExitError{Code: cmdutil.ExitTimeout}
-			}
-			return nil
+			return stopped()
 		default:
 		}
 
 		build, err = client.GetBuild(ctx, runID)
 		if err != nil {
+			if ctx.Err() != nil {
+				return stopped()
+			}
 			return err
 		}
 		lastBuild = build
@@ -245,14 +256,7 @@ func doRunWatch(f *cmdutil.Factory, runID string, opts *runWatchOptions) (resErr
 				if err := p.PrintJSON(build); err != nil {
 					return err
 				}
-				switch build.Status {
-				case "SUCCESS":
-					return nil
-				case "FAILURE":
-					return &cmdutil.ExitError{Code: cmdutil.ExitFailure}
-				default:
-					return &cmdutil.ExitError{Code: cmdutil.ExitCancelled}
-				}
+				return cmdutil.BuildStatusExit(build.Status)
 			}
 
 			_, _ = fmt.Fprintln(p.Out)
@@ -265,13 +269,7 @@ func doRunWatch(f *cmdutil.Factory, runID string, opts *runWatchOptions) (resErr
 
 		select {
 		case <-ctx.Done():
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				if !opts.json {
-					_, _ = fmt.Fprintf(p.Out, "\n%s Timeout exceeded\n", output.Red(output.Sym().Cross))
-				}
-				return &cmdutil.ExitError{Code: cmdutil.ExitTimeout}
-			}
-			return nil
+			return stopped()
 		case <-time.After(time.Duration(opts.interval) * time.Second):
 		}
 	}

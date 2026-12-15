@@ -90,11 +90,23 @@ func BuildResultError(ctx context.Context, p *output.Printer, client api.ClientI
 			_, _ = fmt.Fprintf(p.Out, "\nView details: %s\n", build.WebURL)
 		}
 		return nil
-	case "FAILURE":
+	case "FAILURE", "ERROR":
 		PrintFailureSummary(ctx, p, client, strconv.Itoa(build.ID), build.Number, build.WebURL, build.StatusText)
 		return &ExitError{Code: ExitFailure}
 	default:
 		_, _ = fmt.Fprintf(p.Out, "%s %s %d  #%s canceled\n", output.Yellow(output.Sym().Neutral), output.Cyan(jobName), build.ID, build.Number)
+		return &ExitError{Code: ExitCancelled}
+	}
+}
+
+// BuildStatusExit maps a finished build status to its exit error; nil on success.
+func BuildStatusExit(status string) error {
+	switch status {
+	case "SUCCESS":
+		return nil
+	case "FAILURE", "ERROR":
+		return &ExitError{Code: ExitFailure}
+	default:
 		return &ExitError{Code: ExitCancelled}
 	}
 }

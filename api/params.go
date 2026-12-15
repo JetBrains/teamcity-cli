@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // ParameterList represents a list of parameters
@@ -25,6 +26,11 @@ type Parameter struct {
 // ParameterType represents parameter type info
 type ParameterType struct {
 	RawValue string `json:"rawValue,omitempty"`
+}
+
+// IsPassword reports a password spec, including UI-created ones like "password display='hidden'".
+func (t *ParameterType) IsPassword() bool {
+	return t.RawValue == "password" || strings.HasPrefix(t.RawValue, "password ")
 }
 
 func (c *Client) getParameters(basePath string) (*ParameterList, error) {

@@ -69,7 +69,7 @@ func runRunArtifacts(f *cmdutil.Factory, runID string, opts *runArtifactsOptions
 		return err
 	}
 	runID = resolvedID
-	if latest != nil {
+	if latest != nil && !opts.json {
 		p.Info("Listing artifacts for run %s  #%s", runID, latest.Number)
 	}
 
