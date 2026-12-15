@@ -320,9 +320,9 @@ func (tc *Conn) Exec(ctx context.Context, command string) error {
 	}
 }
 
-// execCommand captures $? before another command can overwrite it (numeric in sh, boolean in PowerShell).
+// execCommand reports $? on its own line so a trailing comment cannot swallow it (numeric in sh, boolean in PowerShell).
 func execCommand(command, marker string) string {
-	return fmt.Sprintf("echo %s; %s; echo \"%s:$?\"; exit\r", marker, command, marker)
+	return fmt.Sprintf("echo %s; %s\recho \"%s:$?\"; exit\r", marker, command, marker)
 }
 
 func execExitCode(content, marker string) (int, bool) {

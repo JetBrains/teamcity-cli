@@ -30,6 +30,7 @@ func TestExecInteractiveShell(t *testing.T) {
 		incomplete    bool
 	}{
 		{name: "output without newline", command: "printf hello"},
+		{name: "trailing comment", command: "echo ok # note"},
 		{name: "nonzero exit", command: "sh -c 'exit 7'", code: 7},
 		{name: "old marker in output", command: "printf '__TC_EXEC_7f3a9e2b__:0\\n'; false", code: 1},
 		{name: "shell exit has no completion trailer", command: "exit 0", incomplete: true},
