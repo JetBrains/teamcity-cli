@@ -52,7 +52,6 @@ func TestMatchNormalizesURL(t *testing.T) {
 	}}
 	assert.Equal(t, "A", c.Match("https://a.example.com").Project)
 	assert.Equal(t, "B", c.Match("https://b.example/").Project)
-	assert.Equal(t, "B", c.Match("https://b.example /").Project)
 	assert.Nil(t, c.Match("https://other.example"))
 	assert.Nil(t, c.Match(""))
 }

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"unicode"
 
 	"github.com/JetBrains/teamcity-cli/internal/git"
 	"github.com/pelletier/go-toml/v2"
@@ -195,10 +194,10 @@ func Save(path string, c *Config) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
-// normalizeURL trims whitespace and trailing slashes and lowercases scheme+host for stable comparison.
+// normalizeURL trims trailing slashes and lowercases scheme+host for stable comparison.
 func normalizeURL(u string) string {
-	u = strings.TrimLeftFunc(u, unicode.IsSpace)
-	u = strings.TrimRightFunc(u, func(r rune) bool { return r == '/' || unicode.IsSpace(r) })
+	u = strings.TrimSpace(u)
+	u = strings.TrimRight(u, "/")
 	if i := strings.Index(u, "://"); i > 0 {
 		head := strings.ToLower(u[:i+3])
 		rest := u[i+3:]
