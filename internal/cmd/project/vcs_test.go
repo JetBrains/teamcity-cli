@@ -8,6 +8,7 @@ import (
 
 	"github.com/JetBrains/teamcity-cli/api"
 	"github.com/JetBrains/teamcity-cli/internal/cmdtest"
+	"github.com/JetBrains/teamcity-cli/internal/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -252,15 +253,18 @@ func TestVcsCreateGitHubAppSuggestsTokenReuseOnFailure(t *testing.T) {
 		cmdtest.JSON(w, map[string]string{"tokenId": "tc_token_id:CID_x:-1:installation"})
 	})
 	ts.Handle("POST /app/rest/vcs-roots", func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "VCS root with name \"org/repo\" already exists", http.StatusBadRequest)
+		cmdtest.Error(w, http.StatusForbidden, "You do not have \"Edit project\" permission in project TestProject")
 	})
 
 	err := cmdtest.CaptureErr(t, ts.Factory, "project", "vcs", "create", "--project", "TestProject",
 		"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
 
-	var verr *api.ValidationError
-	require.ErrorAs(t, err, &verr)
-	assert.Contains(t, verr.Suggestion(), "--token-id tc_token_id:CID_x:-1:installation")
+	assert.ErrorContains(t, err, "--token-id tc_token_id:CID_x:-1:installation")
+	var perr *api.PermissionError
+	assert.ErrorAs(t, err, &perr, "the creation error keeps its cause")
+	code, msg, _ := output.ClassifyError(err)
+	assert.Equal(t, output.JSONErrorCode(api.CatPermission), code)
+	assert.Contains(t, msg, "--token-id tc_token_id:CID_x:-1:installation", "the JSON envelope keeps the hint")
 }
 
 func TestVcsCreateGitHubAppTypedErrors(t *testing.T) {

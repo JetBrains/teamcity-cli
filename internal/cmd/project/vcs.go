@@ -431,10 +431,10 @@ func runVcsCreate(f *cmdutil.Factory, opts *vcsCreateOptions) error {
 	created, err := client.CreateVcsRoot(root)
 	if err != nil && opts.issuedTokenID != "" {
 		// TeamCity has no API to revoke the stored token, so point retries at it instead of issuing another.
-		return api.Validation(
-			fmt.Sprintf("failed to create VCS root: %v", err),
-			fmt.Sprintf("Retry with --auth token --token-id %s to reuse the installation token already issued", opts.issuedTokenID),
-		)
+		if ue, ok := errors.AsType[api.UserError](err); ok {
+			return &tokenReuseError{UserError: ue, tokenID: opts.issuedTokenID}
+		}
+		return fmt.Errorf("%s: %w", tokenReuseMsg(opts.issuedTokenID), err)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to create VCS root: %w", err)
@@ -445,6 +445,21 @@ func runVcsCreate(f *cmdutil.Factory, opts *vcsCreateOptions) error {
 	}
 	f.Printer.Success("Created VCS root %q (%s) in project %s", created.Name, created.ID, projectID)
 	return nil
+}
+
+// tokenReuseError names the already issued installation token on a failed create and keeps the cause's category.
+type tokenReuseError struct {
+	api.UserError
+	tokenID string
+}
+
+func (e *tokenReuseError) Error() string {
+	return tokenReuseMsg(e.tokenID) + ": " + e.UserError.Error()
+}
+func (e *tokenReuseError) Unwrap() error { return e.UserError }
+
+func tokenReuseMsg(tokenID string) string {
+	return "failed to create VCS root (to reuse its installation token, retry with --auth token --token-id " + tokenID + ")"
 }
 
 func resolveAuth(f *cmdutil.Factory, client api.ClientInterface, projectID, authMethod string, opts *vcsCreateOptions, interactive bool) ([]api.Property, api.TestConnectionRequest, error) {
