@@ -4,6 +4,7 @@ package terminal
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -25,12 +26,12 @@ func TestExecInteractiveShell(t *testing.T) {
 		t.Skip("requires sh")
 	}
 	for _, tt := range []struct {
-		name, command string
-		code          int
-		incomplete    bool
+		name, command, want string
+		code                int
+		incomplete          bool
 	}{
-		{name: "output without newline", command: "printf hello"},
-		{name: "trailing comment", command: "echo ok # note"},
+		{name: "output without newline", command: "printf hello", want: "hello\n"},
+		{name: "trailing comment", command: "echo ok # note", want: "ok\n"},
 		{name: "nonzero exit", command: "sh -c 'exit 7'", code: 7},
 		{name: "shell exit has no completion trailer", command: "exit 0", incomplete: true},
 	} {
@@ -84,7 +85,17 @@ func TestExecInteractiveShell(t *testing.T) {
 			conn := &Conn{conn: ws, done: make(chan struct{})}
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
+			r, w, err := os.Pipe()
+			require.NoError(t, err)
+			stdout := os.Stdout
+			os.Stdout = w
 			err = conn.Exec(ctx, tt.command)
+			os.Stdout = stdout
+			_ = w.Close()
+			got, _ := io.ReadAll(r)
+			if !tt.incomplete {
+				assert.Equal(t, tt.want, string(got))
+			}
 			switch {
 			case tt.incomplete:
 				require.ErrorContains(t, err, "before command completed")

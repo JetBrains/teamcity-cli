@@ -373,14 +373,14 @@ func stripANSI(s string) string {
 
 func extractExecOutput(raw, marker string) string {
 	raw = normalizeLineEndings(stripANSI(raw))
-	startPattern := marker + "\n"
-	_, after, ok := strings.Cut(raw, startPattern)
+	before, after, ok := strings.Cut(raw, marker+"\n")
 	if !ok {
 		return ""
 	}
 	raw, _, _ = strings.Cut(after, marker)
-
-	return strings.TrimSpace(raw)
+	// The shell prints its prompt again before reading the trailer line.
+	prompt := before[strings.LastIndex(before, "\n")+1:]
+	return strings.TrimSpace(strings.TrimSuffix(raw, prompt))
 }
 
 func (tc *Conn) Close() {
