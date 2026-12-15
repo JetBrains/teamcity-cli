@@ -34,11 +34,11 @@ const (
 )
 
 type ServerConfig struct {
-	Token       string `mapstructure:"token"`
-	User        string `mapstructure:"user"`
-	Guest       bool   `mapstructure:"guest,omitempty"`
-	RO          bool   `mapstructure:"ro,omitempty"`
-	TokenExpiry string `mapstructure:"token_expiry,omitempty"`
+	Token       string `mapstructure:"token" yaml:"token,omitempty"`
+	User        string `mapstructure:"user" yaml:"user,omitempty"`
+	Guest       bool   `mapstructure:"guest,omitempty" yaml:"guest,omitempty"`
+	RO          bool   `mapstructure:"ro,omitempty" yaml:"ro,omitempty"`
+	TokenExpiry string `mapstructure:"token_expiry,omitempty" yaml:"token_expiry,omitempty"`
 }
 
 type Config struct {
@@ -107,8 +107,59 @@ func Init() error {
 	if err := vi.Unmarshal(cfg); err != nil {
 		return fmt.Errorf("failed to parse config: %w", err)
 	}
+	if err := loadCaseSensitiveMaps(cfg); err != nil {
+		return fmt.Errorf("failed to parse config: %w", err)
+	}
 
 	return nil
+}
+
+// loadCaseSensitiveMaps re-reads servers and aliases with yaml.v3, since Viper lowercases map keys (URL paths and alias names are case-sensitive).
+func loadCaseSensitiveMaps(c *Config) error {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var raw struct {
+		Servers map[string]yaml.Node `yaml:"servers"`
+		Aliases map[string]yaml.Node `yaml:"aliases"`
+	}
+	if yaml.Unmarshal(data, &raw) != nil {
+		return nil // Viper already decoded it; keep its lowercased keys rather than failing every command
+	}
+	c.Servers, c.Aliases = restoreKeyCase(c.Servers, raw.Servers), restoreKeyCase(c.Aliases, raw.Aliases)
+	if c.Servers == nil {
+		c.Servers = map[string]ServerConfig{}
+	}
+	// Older versions wrote server keys lowercased; restore the default server's spelling (also its keyring key).
+	if _, ok := c.Servers[c.DefaultServer]; !ok && c.DefaultServer != "" {
+		for k, sc := range c.Servers {
+			if strings.EqualFold(k, c.DefaultServer) {
+				delete(c.Servers, k)
+				c.Servers[c.DefaultServer] = sc
+				break
+			}
+		}
+	}
+	return nil
+}
+
+// restoreKeyCase re-keys Viper's lowercased map entries with their spelling in the file, keeping Viper's decoded values.
+func restoreKeyCase[V any](m map[string]V, raw map[string]yaml.Node) map[string]V {
+	if m == nil {
+		return nil
+	}
+	out := maps.Clone(m)
+	for k := range raw {
+		if v, ok := m[strings.ToLower(k)]; ok {
+			delete(out, strings.ToLower(k))
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Get returns the current config
@@ -136,7 +187,7 @@ func SortedServerURLs(c *Config) []string {
 	return urls
 }
 
-// NormalizeURL canonicalizes a user-supplied URL to scheme + host + port + context path (preserving e.g. /bs), adding https:// if no scheme and dropping any query, fragment, and trailing slash.
+// NormalizeURL canonicalizes a user-supplied URL to lowercase scheme + host + port + case-preserved context path (e.g. /BS), adding https:// if no scheme and dropping any query, fragment, and trailing slashes.
 //
 //goland:noinspection HttpUrlsUsage
 func NormalizeURL(u string) string {
@@ -144,15 +195,17 @@ func NormalizeURL(u string) string {
 	if u == "" {
 		return ""
 	}
-	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+	if !schemeRegex.MatchString(u) {
 		u = "https://" + u
 	}
 	parsed, err := url.Parse(u)
 	if err != nil || parsed.Host == "" {
-		return strings.TrimSuffix(u, "/")
+		return u // unparseable: leave as-is so normalization stays idempotent
 	}
-	return parsed.Scheme + "://" + parsed.Host + strings.TrimSuffix(parsed.Path, "/")
+	return parsed.Scheme + "://" + strings.ToLower(parsed.Host) + strings.TrimRight(parsed.Path, "/")
 }
+
+var schemeRegex = regexp.MustCompile(`(?i)^https?://`)
 
 func keyringService(serverURL string) string {
 	return "tc:" + serverURL
@@ -291,27 +344,25 @@ func serverConfigToMap(sc ServerConfig) map[string]any {
 }
 
 func writeConfig() error {
-	// Use a fresh viper instance for writing to avoid stale keys from the
-	// initial file read (viper merges rather than replaces nested maps).
-	w := viper.NewWithOptions(viper.KeyDelimiter("::"))
-	w.SetConfigType("yaml")
-
-	w.Set("default_server", cfg.DefaultServer)
+	// Plain map rather than Viper, which would lowercase server URL keys.
+	out := map[string]any{"default_server": cfg.DefaultServer}
 
 	servers := make(map[string]any, len(cfg.Servers))
 	for serverUrl, sc := range cfg.Servers {
 		servers[serverUrl] = serverConfigToMap(sc)
 	}
-	w.Set("servers", servers)
-	w.Set("aliases", cfg.Aliases)
+	out["servers"] = servers
+	if cfg.Aliases != nil {
+		out["aliases"] = cfg.Aliases
+	}
 	if cfg.Analytics != nil {
-		w.Set("analytics", *cfg.Analytics)
+		out["analytics"] = *cfg.Analytics
 	}
 	if cfg.AnalyticsNoticeShown {
-		w.Set("analytics_notice_shown", true)
+		out["analytics_notice_shown"] = true
 	}
 
-	data, err := yaml.Marshal(w.AllSettings())
+	data, err := yaml.Marshal(out)
 	if err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}

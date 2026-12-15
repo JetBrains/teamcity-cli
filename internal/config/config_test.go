@@ -77,12 +77,86 @@ func TestNormalizeURL(T *testing.T) {
 		{"drops query and fragment", "https://tc.example.com/bs?foo=1#x", "https://tc.example.com/bs"},
 		{"whitespace", "  https://tc.example.com/bs  ", "https://tc.example.com/bs"},
 		{"empty", "", ""},
+		{"uppercase scheme", "HTTPS://tc.example.com", "https://tc.example.com"},
+		{"mixed-case scheme and host keep path case", "Http://TC.Example.com:8111/BS/", "http://tc.example.com:8111/BS"},
+		{"all trailing slashes", "https://tc.example.com/bs//", "https://tc.example.com/bs"},
+		{"only slashes path", "https://tc.example.com//", "https://tc.example.com"},
 	}
 	for _, tc := range tests {
 		T.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, NormalizeURL(tc.in))
 		})
 	}
+}
+
+func TestNormalizeURLIdempotent(T *testing.T) {
+	for _, in := range []string{
+		"", "  ", "tc.example.com", "TC.Example.com/BS/", "HTTPS://tc.example.com", "hTtP://TC:8111/a/B/",
+		"https://", "HTTPS://", "https:///path", "ftp://tc.example.com", "tc.example.com:8111",
+		"https://user:pw@TC.example.com/bs", "https://[::1]:8111/bs", "https://tc.example.com/bs?x=1#f", "/relative",
+		"https://tc.example.com//",
+	} {
+		T.Run(in, func(t *testing.T) {
+			once := NormalizeURL(in)
+			assert.Equal(t, once, NormalizeURL(once))
+		})
+	}
+}
+
+// reloadFromDisk simulates a fresh CLI invocation reading config from home.
+func reloadFromDisk(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	cfg = nil
+	vi = viper.NewWithOptions(viper.KeyDelimiter("::"))
+	require.NoError(t, Init())
+}
+
+func TestMixedCaseServerURLSurvivesReload(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	reloadFromDisk(T, home)
+
+	_, err := SetServerWithKeyring("https://tc.example.com/BS", "secret-token", "alice", "", true)
+	require.NoError(T, err)
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "https://tc.example.com/BS", GetServerURL())
+	assert.Equal(T, "secret-token", GetToken())
+	assert.Contains(T, Get().Servers, "https://tc.example.com/BS")
+}
+
+func TestLooselyTypedConfigStillLoads(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	hand := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: t\n    ro: \"true\"\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(hand), 0o600))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "t", GetToken())
+}
+
+func TestLegacyLowercasedServerKeyMatchesDefaultServer(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	legacy := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/bs:\n    token: legacy-token\n    user: alice\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(legacy), 0o600))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "legacy-token", GetToken())
+	assert.Equal(T, []string{"https://tc.example.com/BS"}, SortedServerURLs(Get()))
 }
 
 func TestGetTokenFromEnv(T *testing.T) {

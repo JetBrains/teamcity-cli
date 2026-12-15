@@ -101,3 +101,16 @@ func TestAliasPersistence(t *testing.T) {
 	assert.Contains(t, string(data), "aliases")
 	assert.Contains(t, string(data), "fl")
 }
+
+func TestMixedCaseAliasSurvivesReload(t *testing.T) {
+	saveCfgState(t)
+	home := t.TempDir()
+	reloadFromDisk(t, home)
+
+	require.NoError(t, AddAlias("RL", "run list"))
+	reloadFromDisk(t, home)
+
+	exp, ok := GetAlias("RL")
+	assert.True(t, ok, "have %v", GetAllAliases())
+	assert.Equal(t, "run list", exp)
+}
