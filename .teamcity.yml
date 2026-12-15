@@ -24,7 +24,12 @@ jobs:
       - type: script
         name: Sandbox Tests
         script-content: |-
-          HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ENV_HINTS=1 brew install -q ripgrep
+          # Homebrew has no macOS 14 bottles, so brew would build ripgrep's toolchain from source
+          RG=ripgrep-16.0.0-aarch64-apple-darwin
+          curl -fsSLo rg.tgz https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/$RG.tar.gz &&
+            echo "5a145656d5067144001bfce6648767fd3254599aa736f1ffdb7fb907760b8ca1  rg.tgz" | shasum -a 256 -c - &&
+            tar -xzf rg.tgz || exit 1
+          export PATH="$PWD/$RG:$PATH"
           gotestsum --format pkgname-and-test-fails -- -count=1 -tags=sandbox ./api -run TestSandbox -timeout 2m
   test_windows:
     name: Test Windows
