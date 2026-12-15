@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"path"
 	"strings"
 
 	"github.com/JetBrains/teamcity-cli/api"
@@ -600,12 +599,12 @@ func resolveAuth(f *cmdutil.Factory, client api.ClientInterface, projectID, auth
 		// The server would back a GitHub App root with the user's own token; an installation token acts as the app.
 		if ptype == "GitHubApp" {
 			issuer, ok := client.(interface {
-				IssueGitHubAppInstallationToken(projectID, connectionID, repoURL, tokenName string) (string, error)
+				IssueGitHubAppInstallationToken(projectID, connectionID, repoURL string) (string, error)
 			})
 			if !ok {
 				return nil, testReq, errors.New("client does not support GitHub App installation tokens")
 			}
-			tokenID, err := issuer.IssueGitHubAppInstallationToken(projectID, opts.connectionID, opts.repoURL, path.Base(strings.TrimSuffix(opts.repoURL, ".git")))
+			tokenID, err := issuer.IssueGitHubAppInstallationToken(projectID, opts.connectionID, opts.repoURL)
 			if errors.Is(err, api.ErrNoGitHubAppUserToken) {
 				return nil, testReq, api.Validation(
 					"you have not authorized connection "+opts.connectionID,
