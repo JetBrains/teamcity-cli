@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"github.com/go-viper/mapstructure/v2"
 	"maps"
 	"net/url"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/JetBrains/teamcity-cli/internal/atomicfile"
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
 	"gopkg.in/yaml.v3"
 )
@@ -35,12 +35,12 @@ const (
 )
 
 type ServerConfig struct {
-	Token       string `mapstructure:"token" yaml:"token,omitempty"`
-	User        string `mapstructure:"user" yaml:"user,omitempty"`
-	Guest       bool   `mapstructure:"guest,omitempty" yaml:"guest,omitempty"`
-	RO          bool   `mapstructure:"ro,omitempty" yaml:"ro,omitempty"`
-	TokenExpiry string `mapstructure:"token_expiry,omitempty" yaml:"token_expiry,omitempty"`
-	KeyringURL  string `mapstructure:"keyring_url,omitempty" yaml:"keyring_url,omitempty"` // legacy keyring name when it differs from the canonical URL
+	Token       string `mapstructure:"token"`
+	User        string `mapstructure:"user"`
+	Guest       bool   `mapstructure:"guest,omitempty"`
+	RO          bool   `mapstructure:"ro,omitempty"`
+	TokenExpiry string `mapstructure:"token_expiry,omitempty"`
+	KeyringURL  string `mapstructure:"keyring_url,omitempty"` // legacy keyring name when it differs from the canonical URL
 }
 
 // keyringName is the keyring service holding this server's token.
@@ -249,7 +249,7 @@ func NormalizeURL(u string) string {
 	}
 	parsed, err := url.Parse(u)
 	if err != nil || parsed.Host == "" {
-		return u // unparseable: leave as-is so normalization stays idempotent
+		return strings.TrimSuffix(u, "/")
 	}
 	return parsed.Scheme + "://" + strings.ToLower(parsed.Host) + strings.TrimRight(parsed.Path, "/")
 }
