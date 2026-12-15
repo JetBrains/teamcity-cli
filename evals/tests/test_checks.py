@@ -540,9 +540,19 @@ def test_harbor_tasks_are_well_formed():
         assert tomllib.loads((d / "task.toml").read_text())["task"]["name"] == f"teamcity-cli/{name}"
 
 
-def test_harbor_import_writes_compare_artifacts(tmp_path):
+@pytest.fixture
+def harbor_import(monkeypatch):
+    """harbor_import with Langfuse stubbed and judge creds cleared, so unit tests never log or call a model."""
     sys.path.insert(0, str(EVALS_ROOT / "scripts"))
     import harbor_import
+    monkeypatch.setattr(harbor_import.langfuse_log, "log_run", lambda **_: None)
+    monkeypatch.setattr(harbor_import.langfuse_log, "flush", lambda: None)
+    for key in harbor_import._JUDGE_CREDS:
+        monkeypatch.delenv(key, raising=False)
+    return harbor_import
+
+
+def test_harbor_import_writes_compare_artifacts(tmp_path, harbor_import):
     trial = tmp_path / "jobs" / "CURRENT" / "find-builds__abc"
     (trial / "verifier").mkdir(parents=True)
     (trial / "agent").mkdir()
@@ -576,9 +586,7 @@ def test_fan_out_review_regressions():
     assert passes(checks.collected_tests_across_runs, ["for b in $ids; do teamcity api \"/app/rest/testOccurrences?locator=build:(id:$b)\"; done"])
 
 
-def test_harbor_import_scores_errored_trials_as_failed(tmp_path):
-    sys.path.insert(0, str(EVALS_ROOT / "scripts"))
-    import harbor_import
+def test_harbor_import_scores_errored_trials_as_failed(tmp_path, harbor_import):
     trial = tmp_path / "jobs" / "CONTROL" / "find-builds__err"
     trial.mkdir(parents=True)
     (trial / "config.json").write_text(json.dumps({"task": {"path": "evals/tasks/find-builds"}}))
@@ -592,9 +600,7 @@ def test_harbor_import_scores_errored_trials_as_failed(tmp_path):
     assert rates == [0.0, 1.0]
 
 
-def test_harbor_import_fails_errored_trials_and_aborts_on_mass_errors(tmp_path):
-    sys.path.insert(0, str(EVALS_ROOT / "scripts"))
-    import harbor_import
+def test_harbor_import_fails_errored_trials_and_aborts_on_mass_errors(tmp_path, harbor_import):
     for i in range(2):
         trial = tmp_path / "jobs" / "CURRENT" / f"find-builds__{i}"
         (trial / "verifier").mkdir(parents=True)
