@@ -345,7 +345,7 @@ func execExitCode(content, marker string) (int, bool) {
 		return 1, true
 	}
 	code, err := strconv.Atoi(status)
-	return code, err == nil && code >= 0 && code <= 255
+	return code, err == nil
 }
 
 // sessionError explains the server's session-user rejection: since TW-101729 (TeamCity 2026.1.2+) token auth gets a fake HTTP session, so the terminal WebSocket handshake resolves no user.

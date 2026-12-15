@@ -1,9 +1,16 @@
 package terminal
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 const execMarker = "__TC_EXEC_7f3a9e2b__"
@@ -102,5 +109,49 @@ func TestStripANSI(T *testing.T) {
 			t.Parallel()
 			assert.Equal(t, tc.want, stripANSI(tc.input))
 		})
+	}
+}
+
+func TestExecExitCode(t *testing.T) {
+	for _, tt := range []struct {
+		status   string
+		code     int
+		complete bool
+	}{
+		{"0\n", 0, true}, {"42\n", 42, true}, {"True\n", 0, true}, {"False\n", 1, true}, {"2", 0, false}, {"$?\n", 0, false},
+	} {
+		code, complete := execExitCode(execMarker+"\noutput"+execMarker+":"+tt.status, execMarker)
+		assert.Equal(t, tt.complete, complete, tt.status)
+		assert.Equal(t, tt.code, code, tt.status)
+	}
+}
+
+func TestExecDoesNotDispatchAfterDeadline(t *testing.T) {
+	messages := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := (&websocket.Upgrader{}).Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_ = conn.WriteMessage(websocket.TextMessage, []byte("$ "))
+		for {
+			_, msg, err := conn.ReadMessage()
+			if err != nil {
+				close(messages)
+				return
+			}
+			messages <- string(msg)
+		}
+	}))
+	defer server.Close()
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	require.NoError(t, err)
+	conn := &Conn{conn: ws, done: make(chan struct{})}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	require.ErrorIs(t, conn.Exec(ctx, "must-not-run"), context.DeadlineExceeded)
+	for message := range messages {
+		t.Errorf("dispatched after deadline: %q", message)
 	}
 }
