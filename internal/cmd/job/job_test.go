@@ -115,3 +115,46 @@ func TestJobTreeWithDeps(T *testing.T) {
 
 	cmdtest.RunCmdWithFactory(T, ts.Factory, "job", "tree", "Deploy")
 }
+
+// projectId is fetched internally for pipeline filtering but must not leak into --json=id,name.
+func TestJobListJSONFieldsOmitInternalProjectID(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	// Field-honoring fake: projectId is only returned when the CLI asks for it.
+	ts.Handle("GET /app/rest/buildTypes", func(w http.ResponseWriter, r *http.Request) {
+		bt := `{"id":"TestProject_Build","name":"Build"}`
+		if strings.Contains(r.URL.Query().Get("fields"), "projectId") {
+			bt = `{"id":"TestProject_Build","name":"Build","projectId":"TestProject"}`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count":1,"buildType":[` + bt + `]}`))
+	})
+	out := cmdtest.CaptureOutput(t, ts.Factory, "job", "list", "--json=id,name")
+	var got struct {
+		BuildType []map[string]any `json:"buildType"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.NotEmpty(t, got.BuildType)
+	require.NotContains(t, got.BuildType[0], "projectId", "unrequested field leaked: %s", out)
+}
+
+// With pipelines present, --limit N must still return N classic jobs when more than N exist.
+func TestJobListLimitSkipsPipelineJobsAcrossPages(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("GET /app/rest/buildTypes", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		// First 4 belong to the pipeline project TestProject_CI; 2 classic jobs follow. Server honors count:4 via nextHref.
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`{"count":2,"buildType":[{"id":"A","name":"A","projectId":"Other"},{"id":"B","name":"B","projectId":"Other"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"count":4,"nextHref":"/app/rest/buildTypes?page=2","buildType":[` +
+			`{"id":"P1","name":"P1","projectId":"TestProject_CI"},{"id":"P2","name":"P2","projectId":"TestProject_CI"},` +
+			`{"id":"P3","name":"P3","projectId":"TestProject_CI"},{"id":"P4","name":"P4","projectId":"TestProject_CI"}]}`))
+	})
+	out := cmdtest.CaptureOutput(t, ts.Factory, "job", "list", "--limit", "2", "--json=id")
+	var got struct {
+		BuildType []map[string]any `json:"buildType"`
+	}
+	require.NoError(t, json.NewDecoder(strings.NewReader(out)).Decode(&got)) // stderr truncation hint follows the JSON
+	require.Len(t, got.BuildType, 2, "expected 2 classic jobs (A, B): %s", out)
+}

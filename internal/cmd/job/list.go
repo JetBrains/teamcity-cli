@@ -59,39 +59,24 @@ func (opts *jobListOptions) fetch(client api.ClientInterface, fields []string) (
 		}
 	}
 
-	limit := opts.Limit
+	btOpts := api.BuildTypesOptions{Project: opts.project, Limit: opts.Limit, Fields: fields}
+	stripProjectID := false
 	if len(pipelineProjectIDs) > 0 {
-		limit += limit
+		btOpts.Keep = func(j api.BuildType) bool { return !isPipelineOwned(j.ProjectID, pipelineProjectIDs) }
+		if len(fields) > 0 && !slices.Contains(fields, "projectId") {
+			btOpts.Fields = append(slices.Clone(fields), "projectId")
+			stripProjectID = true
+		}
 	}
 
-	fetchFields := fields
-	if len(pipelineProjectIDs) > 0 && len(fields) > 0 && !slices.Contains(fields, "projectId") {
-		fetchFields = append(slices.Clone(fields), "projectId")
-	}
-
-	jobs, truncated, err := client.GetBuildTypes(api.BuildTypesOptions{
-		Project: opts.project,
-		Limit:   limit,
-		Fields:  fetchFields,
-	})
+	jobs, truncated, err := client.GetBuildTypes(btOpts)
 	if err != nil {
 		return nil, err
 	}
-
-	if len(pipelineProjectIDs) > 0 {
-		filtered := jobs.BuildTypes[:0]
-		for _, j := range jobs.BuildTypes {
-			if !isPipelineOwned(j.ProjectID, pipelineProjectIDs) {
-				filtered = append(filtered, j)
-			}
+	if stripProjectID {
+		for i := range jobs.BuildTypes {
+			jobs.BuildTypes[i].ProjectID = ""
 		}
-		jobs.BuildTypes = filtered
-		jobs.Count = len(filtered)
-	}
-	if opts.Limit > 0 && len(jobs.BuildTypes) > opts.Limit {
-		jobs.BuildTypes = jobs.BuildTypes[:opts.Limit]
-		jobs.Count = opts.Limit
-		truncated = true
 	}
 
 	headers := []string{"ID", "NAME", "PROJECT", "STATUS"}

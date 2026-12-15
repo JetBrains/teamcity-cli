@@ -34,7 +34,7 @@ type ProjectList struct {
 
 // BuildType represents a build configuration
 type BuildType struct {
-	ID             string          `json:"id"`
+	ID             string          `json:"id,omitzero"`
 	Name           string          `json:"name,omitempty"`
 	ProjectName    string          `json:"projectName,omitempty"`
 	ProjectID      string          `json:"projectId,omitempty"`
@@ -209,7 +209,7 @@ func (c *Compatibility) ReasonsList() []string {
 
 // QueuedBuild represents a build in the queue
 type QueuedBuild struct {
-	ID          int        `json:"id"`
+	ID          int        `json:"id,omitzero"`
 	BuildTypeID string     `json:"buildTypeId,omitempty"`
 	State       string     `json:"state,omitempty"`
 	BranchName  string     `json:"branchName,omitempty"`
