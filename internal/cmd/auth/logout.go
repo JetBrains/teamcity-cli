@@ -35,7 +35,7 @@ func runAuthLogout(f *cmdutil.Factory, serverFlag string) error {
 
 	var serverURL string
 	if serverFlag != "" {
-		serverURL = config.NormalizeURL(serverFlag)
+		serverURL = config.ServerKey(config.NormalizeURL(serverFlag))
 		if _, ok := config.Get().Servers[serverURL]; !ok {
 			return fmt.Errorf("server %q not found in configuration", serverURL)
 		}

@@ -214,9 +214,33 @@ func keyringService(serverURL string) string {
 // GetServerURL resolves the target server from TEAMCITY_URL, then the configured default; never from DSL (avoids routing a stored token to an untrusted repo's .teamcity/pom.xml — opt in via `auth login`).
 func GetServerURL() string {
 	if serverUrl := os.Getenv(EnvServerURL); serverUrl != "" {
-		return NormalizeURL(serverUrl)
+		return ServerKey(NormalizeURL(serverUrl))
 	}
-	return cfg.DefaultServer
+	return ServerKey(cfg.DefaultServer)
+}
+
+// ServerKey returns the configured server key for u: u itself, else the only key matching u with a case-insensitive scheme and host.
+func ServerKey(u string) string {
+	if cfg == nil {
+		return u
+	}
+	if _, ok := cfg.Servers[u]; ok {
+		return u
+	}
+	want, err := url.Parse(u)
+	if err != nil {
+		return u
+	}
+	match, n := u, 0
+	for k := range cfg.Servers {
+		if got, err := url.Parse(k); err == nil && got.Path == want.Path && strings.EqualFold(got.Scheme+"://"+got.Host, want.Scheme+"://"+want.Host) {
+			match, n = k, n+1
+		}
+	}
+	if n != 1 {
+		return u
+	}
+	return match
 }
 
 // ResolveServerURL is GetServerURL with a build-level auth fallback (BUILD_URL), matching the client; use it for UI URLs built before a client exists.
@@ -267,6 +291,7 @@ func GetTokenWithSource() (token, source string, keyringErr error) {
 // provides the server URL directly. Returns the token and its source
 // ("keyring" or "config"), or empty strings if none found.
 func GetTokenForServer(serverURL string) (token, source string, keyringErr error) {
+	serverURL = ServerKey(serverURL)
 	server, ok := cfg.Servers[serverURL]
 	if ok && server.User != "" {
 		t, err := keyringGet(keyringService(serverURL), server.User)
@@ -394,6 +419,7 @@ func resolveSymlink(path string) string {
 }
 
 func RemoveServer(serverURL string) error {
+	serverURL = ServerKey(serverURL)
 	if server, ok := cfg.Servers[serverURL]; ok && server.User != "" {
 		_ = keyringDelete(keyringService(serverURL), server.User)
 	}

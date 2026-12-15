@@ -114,6 +114,22 @@ func TestMixedCaseServerURLSurvivesReload(T *testing.T) {
 	assert.Contains(T, Get().Servers, "https://tc.example.com/BS")
 }
 
+func TestMixedCaseHostMatchesLowercaseLookup(T *testing.T) {
+	saveCfgState(T)
+	keyringMockInit()
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	reloadFromDisk(T, home)
+
+	_, err := SetServerWithKeyring("https://TC.example.com", "kr-token", "alice", "", false)
+	require.NoError(T, err)
+
+	reloadFromDisk(T, home)
+	T.Setenv(EnvServerURL, "https://tc.example.com")
+	assert.Equal(T, "kr-token", GetToken())
+}
+
 func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
 	saveCfgState(T)
 	T.Setenv(EnvToken, "")
