@@ -262,8 +262,7 @@ func RunWatchTUI(ctx context.Context, client api.ClientInterface, runID string, 
 	defer func() { cmdutil.WatchEnded(printer, ctx, runID, finished, resErr) }()
 	m := newWatchModel(ctx, client, runID, interval)
 	output.StopSpinner() // hand the terminal to bubbletea's alt screen
-	// Bubble Tea reads the window size only from a terminal file, so pass the raw stdout.
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithOutput(output.Unwrap(printer.Out)))
+	p := tea.NewProgram(m, tea.WithAltScreen())
 
 	finalModel, err := p.Run()
 	if err != nil {

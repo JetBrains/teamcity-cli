@@ -347,10 +347,8 @@ func runLogFollow(f *cmdutil.Factory, client api.ClientInterface, runID string, 
 	p := f.Printer
 	ctx := f.Context()
 	finished := false
-	if !opts.json {
-		p.ProgramStatus(output.ProgramWorking, "Following run "+runID)
-		defer func() { cmdutil.WatchEnded(p, ctx, runID, finished, resErr) }()
-	}
+	p.ProgramStatus(output.ProgramWorking, "Following run "+runID)
+	defer func() { cmdutil.WatchEnded(p, ctx, runID, finished, resErr) }()
 
 	defer func() {
 		if ctx.Err() == nil {

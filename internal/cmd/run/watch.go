@@ -105,12 +105,8 @@ func doRunWatch(f *cmdutil.Factory, runID string, opts *runWatchOptions) (resErr
 
 	watchStart := time.Now()
 	var lastBuild *api.Build
-	if !opts.json {
-		p.ProgramStatus(output.ProgramWorking, "Watching run "+runID)
-		defer func() {
-			cmdutil.WatchEnded(p, ctx, runID, lastBuild != nil && lastBuild.State == "finished", resErr)
-		}()
-	}
+	p.ProgramStatus(output.ProgramWorking, "Watching run "+runID)
+	defer func() { cmdutil.WatchEnded(p, ctx, runID, lastBuild != nil && lastBuild.State == "finished", resErr) }()
 	defer func() {
 		status := analytics.BuildStatusError
 		timedOut := false

@@ -112,10 +112,8 @@ func runAuthLogin(f *cmdutil.Factory, opts *loginOpts) (err error) {
 
 	p := f.Printer
 	ctx := f.Context()
-	if !opts.json {
-		p.ProgramStatus(output.ProgramWorking, "Signing in to TeamCity")
-		defer func() { cmdutil.ProgramEnded(p, ctx, err, "Signed in to TeamCity", "Sign-in failed") }()
-	}
+	p.ProgramStatus(output.ProgramWorking, "Signing in to TeamCity")
+	defer func() { cmdutil.ProgramEnded(p, ctx, err, "Signed in to TeamCity", "Sign-in failed") }()
 	interactive := !opts.web && f.IsInteractive()
 
 	if interactive && (opts.serverURL == "" || (!opts.guest && opts.token == "")) {

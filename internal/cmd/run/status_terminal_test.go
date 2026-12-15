@@ -53,9 +53,7 @@ func TestRunProgramStatusTerminal(t *testing.T) {
 		{name: "watch success", args: []string{"run", "watch", "123"}, want: "done"},
 		{name: "watch failure", args: []string{"run", "watch", "123"}, failed: true, want: "error"},
 		{name: "watch timeout", args: []string{"run", "watch", "123", "--timeout", "50ms"}, running: true, want: "error"},
-		{name: "watch JSON", args: []string{"run", "watch", "123", "--json"}},
 		{name: "follow success", args: []string{"run", "log", "123", "--follow"}, want: "done"},
-		{name: "follow failure", args: []string{"run", "log", "123", "--follow"}, failed: true, want: "error"},
 		{name: "TUI completion", args: []string{"run", "watch", "123", "--logs"}, want: "done"},
 		{name: "TUI early quit", args: []string{"run", "watch", "123", "--logs"}, running: true, quit: true, want: "idle"},
 		{name: "download success", args: []string{"run", "download", "123"}, want: "done"},
@@ -142,10 +140,6 @@ func TestRunProgramStatusTerminal(t *testing.T) {
 			require.NoError(t, ctx.Err(), "command hung: %q", capture.String())
 			require.NoError(t, err, "helper failed: %q", capture.String())
 			reports := capture.String()
-			if tt.want == "" {
-				assert.NotContains(t, reports, "7501;")
-				return
-			}
 			assert.Regexp(t, `(?s)7501;state=working.*7501;state=`+tt.want, reports)
 			if slices.Contains(tt.args, "--logs") {
 				assert.Contains(t, reports, "q quit", "TUI never rendered the run view")

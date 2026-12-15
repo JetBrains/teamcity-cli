@@ -377,13 +377,11 @@ func runProjectSettingsValidate(f *cmdutil.Factory, opts *projectSettingsValidat
 		_, _ = fmt.Fprintf(p.Out, "Validating %s\n", output.Faint(dslDir))
 	}
 
-	if !opts.json {
-		p.ProgramStatus(output.ProgramWorking, "Validating TeamCity settings")
-		defer func() {
-			cmdutil.ProgramEnded(p, f.Context(), resErr, "Settings validated", "Settings validation failed")
-		}()
-	}
-	cmd := exec.CommandContext(f.Context(), mvnCmd, "teamcity-configs:generate", "-f", pomPath)
+	p.ProgramStatus(output.ProgramWorking, "Validating TeamCity settings")
+	defer func() {
+		cmdutil.ProgramEnded(p, f.Context(), resErr, "Settings validated", "Settings validation failed")
+	}()
+	cmd := exec.Command(mvnCmd, "teamcity-configs:generate", "-f", pomPath)
 	cmd.Dir = dslDir
 
 	var stdout, stderr bytes.Buffer

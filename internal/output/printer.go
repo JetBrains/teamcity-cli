@@ -38,14 +38,6 @@ func (s stopWriter) Write(b []byte) (int, error) {
 	return s.w.Write(b)
 }
 
-// Unwrap returns the writer beneath the spinner-stopping wrapper, so callers can detect a terminal file.
-func Unwrap(w io.Writer) io.Writer {
-	if s, ok := w.(stopWriter); ok {
-		return s.w
-	}
-	return w
-}
-
 // write atomically emits s to w, serializing concurrent calls across all Printer methods.
 func (p *Printer) write(w io.Writer, s string) {
 	p.mu.Lock()
