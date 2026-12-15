@@ -40,12 +40,6 @@ type ServerConfig struct {
 	Guest       bool   `mapstructure:"guest,omitempty"`
 	RO          bool   `mapstructure:"ro,omitempty"`
 	TokenExpiry string `mapstructure:"token_expiry,omitempty"`
-	KeyringURL  string `mapstructure:"keyring_url,omitempty"` // legacy keyring name when it differs from the canonical URL
-}
-
-// keyringName is the keyring service holding this server's token.
-func (s ServerConfig) keyringName(serverURL string) string {
-	return keyringService(cmp.Or(s.KeyringURL, serverURL))
 }
 
 type Config struct {
@@ -141,50 +135,7 @@ func loadCaseSensitiveMaps(c *Config) error {
 	if c.Servers == nil {
 		c.Servers = map[string]ServerConfig{}
 	}
-	canonicalizeServers(c)
 	return nil
-}
-
-// canonicalizeServers keys servers by NormalizeURL (lowercase host, case-sensitive path); a renamed entry keeps its old keyring name.
-func canonicalizeServers(c *Config) {
-	servers := make(map[string]ServerConfig, len(c.Servers))
-	for k, sc := range c.Servers {
-		canon := NormalizeURL(k)
-		if canon != k {
-			if _, taken := c.Servers[canon]; taken {
-				continue // the canonical spelling already has its own entry
-			}
-			sc.KeyringURL = cmp.Or(sc.KeyringURL, k)
-		}
-		servers[canon] = sc
-	}
-	c.Servers = servers
-	d := c.DefaultServer
-	if d == "" {
-		return
-	}
-	canon := NormalizeURL(d)
-	c.DefaultServer = canon
-	key := canon
-	if _, ok := servers[canon]; !ok {
-		// Older versions wrote keys fully lowercased; recover only an unambiguous case-insensitive match.
-		var match []string
-		for k := range servers {
-			if strings.EqualFold(k, canon) {
-				match = append(match, k)
-			}
-		}
-		if len(match) != 1 {
-			return
-		}
-		key = match[0]
-	}
-	sc := servers[key]
-	if d != key {
-		sc.KeyringURL = cmp.Or(sc.KeyringURL, d) // the old default_server spelling is the keyring name
-	}
-	delete(servers, key)
-	servers[canon] = sc
 }
 
 // restoreKeyCase re-keys entries with their spelling in the file; keys Viper merged by case get their own value, decoded with Viper's weak, case-insensitive rules.
@@ -236,7 +187,7 @@ func SortedServerURLs(c *Config) []string {
 	return urls
 }
 
-// NormalizeURL canonicalizes a user-supplied URL to lowercase scheme + host + port + case-preserved context path (e.g. /BS), adding https:// if no scheme and dropping any query, fragment, and trailing slashes.
+// NormalizeURL canonicalizes a user-supplied URL to scheme + host + port + context path (preserving e.g. /bs), adding https:// if no scheme and dropping any query, fragment, and trailing slashes.
 //
 //goland:noinspection HttpUrlsUsage
 func NormalizeURL(u string) string {
@@ -251,7 +202,7 @@ func NormalizeURL(u string) string {
 	if err != nil || parsed.Host == "" {
 		return strings.TrimSuffix(u, "/")
 	}
-	return parsed.Scheme + "://" + strings.ToLower(parsed.Host) + strings.TrimRight(parsed.Path, "/")
+	return parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.Path, "/")
 }
 
 var schemeRegex = regexp.MustCompile(`(?i)^https?://`)
@@ -296,7 +247,7 @@ func GetTokenWithSource() (token, source string, keyringErr error) {
 
 	server, ok := cfg.Servers[serverURL]
 	if ok && server.User != "" {
-		t, err := keyringGet(server.keyringName(serverURL), server.User)
+		t, err := keyringGet(keyringService(serverURL), server.User)
 		if err == nil && t != "" {
 			return t, "keyring", nil
 		}
@@ -318,7 +269,7 @@ func GetTokenWithSource() (token, source string, keyringErr error) {
 func GetTokenForServer(serverURL string) (token, source string, keyringErr error) {
 	server, ok := cfg.Servers[serverURL]
 	if ok && server.User != "" {
-		t, err := keyringGet(server.keyringName(serverURL), server.User)
+		t, err := keyringGet(keyringService(serverURL), server.User)
 		if err == nil && t != "" {
 			return t, "keyring", nil
 		}
@@ -389,9 +340,6 @@ func serverConfigToMap(sc ServerConfig) map[string]any {
 	if sc.TokenExpiry != "" {
 		m["token_expiry"] = sc.TokenExpiry
 	}
-	if sc.KeyringURL != "" {
-		m["keyring_url"] = sc.KeyringURL
-	}
 	return m
 }
 
@@ -447,7 +395,7 @@ func resolveSymlink(path string) string {
 
 func RemoveServer(serverURL string) error {
 	if server, ok := cfg.Servers[serverURL]; ok && server.User != "" {
-		_ = keyringDelete(server.keyringName(serverURL), server.User)
+		_ = keyringDelete(keyringService(serverURL), server.User)
 	}
 
 	delete(cfg.Servers, serverURL)

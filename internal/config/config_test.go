@@ -77,8 +77,7 @@ func TestNormalizeURL(T *testing.T) {
 		{"drops query and fragment", "https://tc.example.com/bs?foo=1#x", "https://tc.example.com/bs"},
 		{"whitespace", "  https://tc.example.com/bs  ", "https://tc.example.com/bs"},
 		{"empty", "", ""},
-		{"uppercase scheme", "HTTPS://tc.example.com", "https://tc.example.com"},
-		{"mixed-case scheme and host keep path case", "Http://TC.Example.com:8111/BS/", "http://tc.example.com:8111/BS"},
+		{"mixed-case scheme keeps host and path case", "Http://TC.Example.com:8111/BS/", "http://TC.Example.com:8111/BS"},
 		{"all trailing slashes", "https://tc.example.com/bs//", "https://tc.example.com/bs"},
 	}
 	for _, tc := range tests {
@@ -99,18 +98,6 @@ func reloadFromDisk(t *testing.T, home string) {
 	require.NoError(t, Init())
 }
 
-// loadConfigYAML writes data as the config file and reloads it with no env overrides.
-func loadConfigYAML(t *testing.T, data string) {
-	t.Helper()
-	t.Setenv(EnvToken, "")
-	t.Setenv(EnvServerURL, "")
-	home := t.TempDir()
-	dir := filepath.Join(home, ".config", "tc")
-	require.NoError(t, os.MkdirAll(dir, 0o700))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(data), 0o600))
-	reloadFromDisk(t, home)
-}
-
 func TestMixedCaseServerURLSurvivesReload(T *testing.T) {
 	saveCfgState(T)
 	T.Setenv(EnvToken, "")
@@ -129,37 +116,19 @@ func TestMixedCaseServerURLSurvivesReload(T *testing.T) {
 
 func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
 	saveCfgState(T)
-	// Legacy mixed-case host default must pick the exact /BS entry, not /bs.
-	loadConfigYAML(T, "default_server: https://TC.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n    RO: \"true\"\n  https://tc.example.com/bs:\n    token: lower\n    ro: \"false\"\n")
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	data := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n    RO: \"true\"\n  https://tc.example.com/bs:\n    token: lower\n    ro: \"false\"\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(data), 0o600))
+
+	reloadFromDisk(T, home)
 	assert.Equal(T, "upper", GetToken())
 	assert.Equal(T, "lower", Get().Servers["https://tc.example.com/bs"].Token)
 	assert.True(T, Get().Servers["https://tc.example.com/BS"].RO)
 	assert.False(T, Get().Servers["https://tc.example.com/bs"].RO)
-}
-
-func TestLegacyMixedCaseHostUsesOldKeyringName(T *testing.T) {
-	saveCfgState(T)
-	keyringMockInit()
-	require.NoError(T, keyringSet(keyringService("https://TC.Example.com"), "alice", "kr-token"))
-	loadConfigYAML(T, "default_server: https://TC.Example.com\nservers:\n  https://tc.example.com:\n    user: alice\n")
-	assert.Equal(T, "https://tc.example.com", GetServerURL())
-	assert.Equal(T, "kr-token", GetToken())
-	T.Setenv(EnvServerURL, "https://tc.example.com")
-	assert.Equal(T, "kr-token", GetToken())
-}
-
-func TestMixedCaseHostNonDefaultServerIsCanonical(T *testing.T) {
-	saveCfgState(T)
-	loadConfigYAML(T, "default_server: https://a.example.com\nservers:\n  https://a.example.com:\n    token: a\n  https://TC.Example.com/BS:\n    token: b\n")
-	T.Setenv(EnvServerURL, "https://tc.example.com/BS")
-	assert.Equal(T, "b", GetToken())
-}
-
-func TestLegacyLowercasedServerKeyMatchesDefaultServer(T *testing.T) {
-	saveCfgState(T)
-	loadConfigYAML(T, "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/bs:\n    token: legacy-token\n    user: alice\n")
-	assert.Equal(T, "legacy-token", GetToken())
-	assert.Equal(T, []string{"https://tc.example.com/BS"}, SortedServerURLs(Get()))
 }
 
 func TestGetTokenFromEnv(T *testing.T) {
