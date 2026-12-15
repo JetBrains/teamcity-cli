@@ -14,4 +14,5 @@ for p in pathlib.Path("/app").rglob("*"):
     if p.is_file() and "${" in (text := p.read_text(errors="ignore")):
         p.write_text(os.path.expandvars(text))
 PY
+unset TC_EVAL_URL TC_EVAL_TOKEN
 exec "$@"

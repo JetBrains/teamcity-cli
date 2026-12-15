@@ -28,7 +28,9 @@ cp -R "$(uv run python -m scaffold.skill)" "$skill" && chmod -R u+w "$skill"
 
 export HARBOR_TELEMETRY=off
 # A local API proxy on loopback is unreachable from the trial containers; point them at the host.
+# The agent runs via `docker exec` with the container env, so blank the seeded credentials there.
 run_harbor() {
+  set -- "$@" --ae TC_EVAL_URL= --ae TC_EVAL_TOKEN=
   if [ -n "${ANTHROPIC_BASE_URL:-}" ]; then
     ANTHROPIC_BASE_URL="$(printf '%s' "$ANTHROPIC_BASE_URL" | sed -E 's#//(127\.0\.0\.1|localhost)([:/])#//host.docker.internal\2#')" harbor "$@"
   else

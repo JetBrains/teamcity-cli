@@ -82,7 +82,7 @@ evals/
 The CLI in each trial is logged in through its config file, not `TEAMCITY_*` env vars, the way
 most agent sessions authenticate (keyring). The task passes the server as `TC_EVAL_URL` and
 `TC_EVAL_TOKEN`; `harbor/entrypoint.sh` writes them into the CLI config and expands
-`${TEAMCITY_URL}` in seeded workspace files. The verifier shares the agent's container because a
+`${TEAMCITY_URL}` in seeded workspace files; `run-harbor.sh` blanks both in the agent's environment. The verifier shares the agent's container because a
 separate verifier does not receive the trajectory; `harbor lint` flags this as `shared-verifier`.
 
 ## The gate (`scripts/compare.py`)
