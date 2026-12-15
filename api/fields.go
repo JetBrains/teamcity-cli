@@ -14,11 +14,8 @@ type FieldSpec struct {
 	Default   []string
 }
 
-// ParseFields parses comma-separated fields, validates them, returns defaults if empty
+// ParseFields parses comma-separated fields, validates them, returns defaults if none are named
 func (fs *FieldSpec) ParseFields(input string) ([]string, error) {
-	if input = strings.TrimSpace(input); input == "" {
-		return fs.Default, nil
-	}
 	var fields, invalid []string
 	for f := range strings.SplitSeq(input, ",") {
 		if f = strings.TrimSpace(f); f != "" {
@@ -30,6 +27,9 @@ func (fs *FieldSpec) ParseFields(input string) ([]string, error) {
 	}
 	if len(invalid) > 0 {
 		return nil, fmt.Errorf("unknown fields: %s", strings.Join(invalid, ", "))
+	}
+	if len(fields) == 0 {
+		return fs.Default, nil
 	}
 	return fields, nil
 }

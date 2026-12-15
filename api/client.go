@@ -363,7 +363,7 @@ func (c *Client) doRequestWithAccept(ctx context.Context, method, path string, b
 }
 
 func (c *Client) doRequestFull(ctx context.Context, method, path string, body io.Reader, contentType, accept string) (*http.Response, error) {
-	if c.ReadOnly && method != "GET" {
+	if c.ReadOnly && !strings.EqualFold(method, "GET") {
 		return nil, fmt.Errorf("%w: %s %s", ErrReadOnly, method, path)
 	}
 
@@ -585,6 +585,7 @@ func hasHeader(headers map[string]string, name string) bool {
 
 // RawRequest performs a raw HTTP request and returns the response without parsing.
 func (c *Client) RawRequest(ctx context.Context, method, path string, body io.Reader, headers map[string]string) (*RawResponse, error) {
+	method = strings.ToUpper(method)
 	if c.ReadOnly && method != "GET" {
 		return nil, fmt.Errorf("%w: %s %s", ErrReadOnly, method, path)
 	}

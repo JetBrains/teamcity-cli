@@ -55,6 +55,7 @@ func TestFieldSpec_ParseFields(T *testing.T) {
 	}{
 		{"empty returns default", "", []string{"id", "name"}, false},
 		{"whitespace returns default", "   ", []string{"id", "name"}, false},
+		{"only separators returns default", " , ,", []string{"id", "name"}, false},
 		{"single field", "status", []string{"status"}, false},
 		{"multiple fields", "id,status", []string{"id", "status"}, false},
 		{"fields with whitespace", " id , status ", []string{"id", "status"}, false},

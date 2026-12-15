@@ -93,6 +93,7 @@ See: https://www.jetbrains.com/help/teamcity/rest/teamcity-rest-api-documentatio
 }
 
 func runAPI(f *cmdutil.Factory, endpoint string, opts *apiOptions) error {
+	opts.method = strings.ToUpper(opts.method)
 	if opts.paginate && opts.method != "GET" {
 		return errors.New("--paginate can only be used with GET requests")
 	}
@@ -146,7 +147,7 @@ func runAPI(f *cmdutil.Factory, endpoint string, opts *apiOptions) error {
 
 			var jsonValue any
 			if err := json.Unmarshal([]byte(value), &jsonValue); err != nil {
-				if k, v, ok := strings.Cut(value, ":"); ok && k != "" && v != "" {
+				if k, v, ok := strings.Cut(value, ":"); ok && k != "" && v != "" && !strings.Contains(value, "://") {
 					jsonValue = map[string]string{k: v}
 				} else {
 					jsonValue = value
@@ -361,7 +362,19 @@ func detectArrayKey(data []byte) (string, error) {
 			}
 		}
 	}
-	return "", nil
+	// Fall back to the only top-level array, e.g. testOccurrence or problemOccurrence.
+	found := ""
+	for key, raw := range obj {
+		var arr []json.RawMessage
+		if json.Unmarshal(raw, &arr) != nil {
+			continue
+		}
+		if found != "" {
+			return "", nil
+		}
+		found = key
+	}
+	return found, nil
 }
 
 func extractArrayItems(data []byte, key string) ([]json.RawMessage, error) {
