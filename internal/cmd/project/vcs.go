@@ -256,22 +256,23 @@ var authMethodValues = []string{
 }
 
 type vcsCreateOptions struct {
-	project      string
-	repoURL      string
-	name         string
-	branch       string
-	branchSpec   string
-	auth         string
-	username     string
-	password     string
-	stdin        bool
-	sshKeyName   string
-	keyPath      string
-	passphrase   string
-	connectionID string
-	tokenID      string
-	noTest       bool
-	json         bool
+	project       string
+	repoURL       string
+	name          string
+	branch        string
+	branchSpec    string
+	auth          string
+	username      string
+	password      string
+	stdin         bool
+	sshKeyName    string
+	keyPath       string
+	passphrase    string
+	connectionID  string
+	tokenID       string
+	issuedTokenID string // set when vcs create issued a GitHub App installation token
+	noTest        bool
+	json          bool
 }
 
 func newVcsCreateCmd(f *cmdutil.Factory) *cobra.Command {
@@ -428,6 +429,13 @@ func runVcsCreate(f *cmdutil.Factory, opts *vcsCreateOptions) error {
 	}
 
 	created, err := client.CreateVcsRoot(root)
+	if err != nil && opts.issuedTokenID != "" {
+		// TeamCity has no API to revoke the stored token, so point retries at it instead of issuing another.
+		return api.Validation(
+			fmt.Sprintf("failed to create VCS root: %v", err),
+			fmt.Sprintf("Retry with --auth token --token-id %s to reuse the installation token already issued", opts.issuedTokenID),
+		)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to create VCS root: %w", err)
 	}
@@ -576,7 +584,13 @@ func resolveAuth(f *cmdutil.Factory, client api.ClientInterface, projectID, auth
 		}
 		// The server would back a GitHub App root with the user's own token; an installation token acts as the app.
 		if ptype == "GitHubApp" {
-			tokenID, err := client.IssueGitHubAppInstallationToken(projectID, opts.connectionID, opts.repoURL, path.Base(strings.TrimSuffix(opts.repoURL, ".git")))
+			issuer, ok := client.(interface {
+				IssueGitHubAppInstallationToken(projectID, connectionID, repoURL, tokenName string) (string, error)
+			})
+			if !ok {
+				return nil, testReq, errors.New("client does not support GitHub App installation tokens")
+			}
+			tokenID, err := issuer.IssueGitHubAppInstallationToken(projectID, opts.connectionID, opts.repoURL, path.Base(strings.TrimSuffix(opts.repoURL, ".git")))
 			if errors.Is(err, api.ErrNoGitHubAppUserToken) {
 				return nil, testReq, api.Validation(
 					"you have not authorized connection "+opts.connectionID,
@@ -587,6 +601,7 @@ func resolveAuth(f *cmdutil.Factory, client api.ClientInterface, projectID, auth
 				return nil, testReq, err
 			}
 			opts.tokenID = tokenID
+			opts.issuedTokenID = tokenID
 			props = append(props,
 				api.Property{Name: "authMethod", Value: "ACCESS_TOKEN"},
 				api.Property{Name: "tokenId", Value: tokenID},

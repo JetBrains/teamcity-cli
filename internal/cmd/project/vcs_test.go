@@ -241,3 +241,20 @@ func TestVcsCreateGitHubAppNeedsAuthorization(t *testing.T) {
 		"project", "vcs", "create", "--project", "TestProject",
 		"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
 }
+
+func TestVcsCreateGitHubAppSuggestsTokenReuseOnFailure(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("POST /app/oauth/githubapp/installationToken", func(w http.ResponseWriter, r *http.Request) {
+		cmdtest.JSON(w, map[string]string{"tokenId": "tc_token_id:CID_x:-1:installation"})
+	})
+	ts.Handle("POST /app/rest/vcs-roots", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "VCS root with name \"org/repo\" already exists", http.StatusBadRequest)
+	})
+
+	err := cmdtest.CaptureErr(t, ts.Factory, "project", "vcs", "create", "--project", "TestProject",
+		"--url", "https://github.com/org/repo.git", "--connection-id", "PROJECT_EXT_1", "--no-input")
+
+	var verr *api.ValidationError
+	require.ErrorAs(t, err, &verr)
+	assert.Contains(t, verr.Suggestion(), "--token-id tc_token_id:CID_x:-1:installation")
+}
