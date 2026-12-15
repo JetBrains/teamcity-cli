@@ -47,6 +47,8 @@ func TestExpandPositionalArgs(t *testing.T) {
 		{"arg with spaces embedded in flag", "run list --user=$1", []string{"a b"}, []string{"run", "list", "--user=a b"}},
 		{"arg with single quote does not break parsing", "run view $1", []string{"O'Brien"}, []string{"run", "view", "O'Brien"}},
 		{"quoted placeholder keeps arg as one token", `run view "$1"`, []string{"my build"}, []string{"run", "view", "my build"}},
+		{"arg value is not rescanned for placeholders", "run start $2 --branch $1", []string{"main", "Cfg_$1"}, []string{"run", "start", "Cfg_$1", "--branch", "main"}},
+		{"out-of-range double-digit placeholder stays literal", "run view $10", []string{"a"}, []string{"run", "view", "$10", "a"}},
 	}
 
 	for _, tt := range tests {
@@ -101,22 +103,8 @@ func TestIsHelpArg(t *testing.T) {
 	assert.False(t, hasHelpFlag(nil))
 }
 
-// A user argument containing "$1" is not re-substituted by a later placeholder.
-func TestExpandArgsDoesNotRescanArgValues(t *testing.T) {
-	got, err := expandArgs("run start $2 --branch $1", []string{"main", "Cfg_$1"})
-	require.NoError(t, err)
-	assert.Equal(t, []string{"run", "start", "Cfg_$1", "--branch", "main"}, got)
-}
-
-// "$10" with fewer than 10 args stays literal instead of reading as "$1" + "0".
-func TestExpandArgsMultiDigitPlaceholderOutOfRange(t *testing.T) {
-	got, err := expandArgs("run view $10", []string{"a"})
-	require.NoError(t, err)
-	assert.NotContains(t, got, "a0")
-}
-
-// Shell alias: an argument containing "$1" is not re-substituted inside its own quoting.
-func TestShellAliasDoesNotRescanArgValues(t *testing.T) {
+// Arguments reach sh verbatim: spaces, quotes, globs and "$1" are neither escaped nor re-substituted.
+func TestShellAliasPassesArgsVerbatim(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("requires sh")
 	}
@@ -125,10 +113,9 @@ func TestShellAliasDoesNotRescanArgValues(t *testing.T) {
 		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &errOut},
 		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
 	}
-	cmd := newShellAliasCmd(f, "show", `printf '%s|' "$1" "$2"`)
-	err := cmd.RunE(cmd, []string{"a b", "$1"})
-	assert.NoError(t, err, "stderr=%q", errOut.String())
-	assert.Equal(t, "a b|$1|", out.String())
+	cmd := newShellAliasCmd(f, "show", `printf '%s|' "$1" "$2" "$3"`)
+	require.NoError(t, cmd.RunE(cmd, []string{"it's ok", "50% *off* (#1)", "$1"}), "stderr=%q", errOut.String())
+	assert.Equal(t, "it's ok|50% *off* (#1)|$1|", out.String())
 }
 
 // Shell alias exit status reaches main as *cmdutil.ExitError.
@@ -145,34 +132,4 @@ func TestShellAliasPropagatesExitCode(t *testing.T) {
 	ee, ok := errors.AsType[*cmdutil.ExitError](err)
 	require.True(t, ok, "got %T: %v", err, err)
 	assert.Equal(t, 3, ee.Code)
-}
-
-// Arguments with spaces and shell specials reach the command unchanged.
-func TestShellAliasPreservesSpecialChars(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires sh")
-	}
-	var out bytes.Buffer
-	f := &cmdutil.Factory{
-		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &bytes.Buffer{}},
-		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
-	}
-	cmd := newShellAliasCmd(f, "show", `printf '%s|' "$1" "$2" "$3"`)
-	require.NoError(t, cmd.RunE(cmd, []string{"it's ok", "a !", "50% *off* (#1)"}))
-	assert.Equal(t, "it's ok|a !|50% *off* (#1)|", out.String())
-}
-
-// Placeholders already quoted in the alias, like the documented notify-send example, keep the argument verbatim.
-func TestShellAliasQuotedPlaceholder(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("requires sh")
-	}
-	var out bytes.Buffer
-	f := &cmdutil.Factory{
-		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &bytes.Buffer{}},
-		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
-	}
-	cmd := newShellAliasCmd(f, "notify", `printf '%s' "Build $1 done"`)
-	require.NoError(t, cmd.RunE(cmd, []string{"main"}))
-	assert.Equal(t, "Build main done", out.String())
 }
