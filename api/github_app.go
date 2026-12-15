@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,8 +34,11 @@ func (c *Client) IssueGitHubAppInstallationToken(projectID, connectionID, repoUR
 		"tokenName":      {tokenName},
 	}
 	resp, err := c.doRequestFull(c.ctx(), "POST", endpoint, strings.NewReader(form.Encode()), "application/x-www-form-urlencoded", "application/json")
-	if err != nil {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrReadOnly) {
 		return "", err
+	}
+	if err != nil {
+		return "", &NetworkError{URL: c.BaseURL, Cause: err}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(resp.Body)
