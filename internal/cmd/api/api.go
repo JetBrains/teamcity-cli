@@ -147,7 +147,7 @@ func runAPI(f *cmdutil.Factory, endpoint string, opts *apiOptions) error {
 
 			var jsonValue any
 			if err := json.Unmarshal([]byte(value), &jsonValue); err != nil {
-				if k, v, ok := strings.Cut(value, ":"); ok && k != "" && v != "" && !strings.Contains(value, "://") {
+				if k, v, ok := strings.Cut(value, ":"); ok && k != "" && v != "" && !strings.HasPrefix(v, "//") { // a value that is itself a URL stays a string
 					jsonValue = map[string]string{k: v}
 				} else {
 					jsonValue = value

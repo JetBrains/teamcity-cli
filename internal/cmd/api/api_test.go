@@ -909,11 +909,12 @@ func TestAPIFieldURLValueStaysString(t *testing.T) {
 	})
 	var out bytes.Buffer
 	rootCmd := createTestRootCmd()
-	rootCmd.SetArgs([]string{"api", "/app/rest/vcs-roots", "-X", "POST", "-f", "url=https://github.com/org/repo.git"})
+	rootCmd.SetArgs([]string{"api", "/app/rest/vcs-roots", "-X", "POST", "-f", "url=https://github.com/org/repo.git", "-f", "properties=url:https://github.com/org/repo.git"})
 	rootCmd.SetOut(&out)
 	rootCmd.SetErr(&out)
 	require.NoError(t, rootCmd.Execute())
 	assert.Equal(t, "https://github.com/org/repo.git", got["url"])
+	assert.Equal(t, map[string]any{"url": "https://github.com/org/repo.git"}, got["properties"])
 }
 
 // --paginate --slurp must work on standard paginated collections such as testOccurrences.
