@@ -132,7 +132,7 @@ func locatorID(loc string) string {
 		case i < len(loc) && loc[i] == ')':
 			depth--
 		case depth == 0 && (i == len(loc) || loc[i] == ','):
-			if v, ok := strings.CutPrefix(loc[start:i], "id:"); ok && !strings.ContainsAny(v, "()") {
+			if v, ok := strings.CutPrefix(loc[start:i], "id:"); ok {
 				return v
 			}
 			start = i + 1

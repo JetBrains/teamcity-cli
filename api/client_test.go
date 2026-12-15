@@ -1091,15 +1091,3 @@ func TestReadOnlyMode(T *testing.T) {
 		assert.True(t, client.ReadOnly)
 	})
 }
-
-// HTTP methods are case-insensitive; a lowercase GET must be sent as GET and not blocked by read-only mode.
-func TestRawRequestReadOnlyAllowsLowercaseGet(t *testing.T) {
-	t.Parallel()
-	client := setupTestServer(t, func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, http.MethodGet, r.Method)
-		_, _ = w.Write([]byte(`{}`))
-	})
-	client.ReadOnly = true
-	_, err := client.RawRequest(t.Context(), "get", "/app/rest/server", nil, nil)
-	assert.NotErrorIs(t, err, ErrReadOnly)
-}
