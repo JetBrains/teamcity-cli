@@ -199,6 +199,7 @@ jobs:
       - dist/checksums.txt
   lint:
     name: Lint
+    runs-on: Ubuntu-24.04-Large
     allow-reuse: true
     steps:
       - type: script
