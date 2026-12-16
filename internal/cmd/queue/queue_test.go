@@ -1,11 +1,13 @@
 package queue_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/JetBrains/teamcity-cli/api"
 	"github.com/JetBrains/teamcity-cli/internal/cmdtest"
@@ -80,4 +82,20 @@ func TestQueueTop(T *testing.T) {
 	ts := cmdtest.SetupMockClient(T)
 
 	cmdtest.RunCmdWithFactory(T, ts.Factory, "queue", "top", "100")
+}
+
+// --json=state must not emit an id the user did not request (and the server did not send).
+func TestQueueListJSONFieldsNoPhantomID(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("GET /app/rest/buildQueue", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"count":1,"build":[{"state":"queued"}]}`))
+	})
+	out := cmdtest.CaptureOutput(t, ts.Factory, "queue", "list", "--json=state")
+	var got struct {
+		Build []map[string]any `json:"build"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &got))
+	require.NotEmpty(t, got.Build)
+	require.NotContains(t, got.Build[0], "id", "phantom id emitted: %s", out)
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -16,6 +17,7 @@ type BuildTypesOptions struct {
 	VcsRootURL string // server-side substring filter on each VCS root's `url` property
 	Limit      int
 	Fields     []string
+	Keep       func(BuildType) bool // client-side filter applied per page, before Limit
 }
 
 // GetBuildTypes returns a list of build configurations, following pagination; the bool is true when a finite limit capped the result.
@@ -42,6 +44,9 @@ func (c *Client) GetBuildTypes(opts BuildTypesOptions) (*BuildTypeList, bool, er
 		var page BuildTypeList
 		if err := c.get(c.ctx(), p, &page); err != nil {
 			return nil, "", err
+		}
+		if opts.Keep != nil {
+			page.BuildTypes = slices.DeleteFunc(page.BuildTypes, func(bt BuildType) bool { return !opts.Keep(bt) })
 		}
 		return page.BuildTypes, page.NextHref, nil
 	})
