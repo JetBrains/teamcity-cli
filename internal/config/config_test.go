@@ -77,12 +77,74 @@ func TestNormalizeURL(T *testing.T) {
 		{"drops query and fragment", "https://tc.example.com/bs?foo=1#x", "https://tc.example.com/bs"},
 		{"whitespace", "  https://tc.example.com/bs  ", "https://tc.example.com/bs"},
 		{"empty", "", ""},
+		{"mixed-case scheme keeps host and path case", "Http://TC.Example.com:8111/BS/", "http://TC.Example.com:8111/BS"},
+		{"all trailing slashes", "https://tc.example.com/bs//", "https://tc.example.com/bs"},
 	}
 	for _, tc := range tests {
 		T.Run(tc.name, func(t *testing.T) {
 			assert.Equal(t, tc.want, NormalizeURL(tc.in))
 		})
 	}
+}
+
+// reloadFromDisk simulates a fresh CLI invocation reading config from home.
+func reloadFromDisk(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	cfg = nil
+	vi = viper.NewWithOptions(viper.KeyDelimiter("::"))
+	require.NoError(t, Init())
+}
+
+func TestMixedCaseServerURLSurvivesReload(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	reloadFromDisk(T, home)
+
+	_, err := SetServerWithKeyring("https://tc.example.com/BS", "secret-token", "alice", "", true)
+	require.NoError(T, err)
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "https://tc.example.com/BS", GetServerURL())
+	assert.Equal(T, "secret-token", GetToken())
+	assert.Contains(T, Get().Servers, "https://tc.example.com/BS")
+}
+
+func TestMixedCaseHostMatchesLowercaseLookup(T *testing.T) {
+	saveCfgState(T)
+	keyringMockInit()
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	reloadFromDisk(T, home)
+
+	_, err := SetServerWithKeyring("https://TC.example.com", "kr-token", "alice", "", false)
+	require.NoError(T, err)
+
+	reloadFromDisk(T, home)
+	T.Setenv(EnvServerURL, "https://tc.example.com")
+	assert.Equal(T, "kr-token", GetToken())
+}
+
+func TestCaseDistinctServersKeepTheirTokens(T *testing.T) {
+	saveCfgState(T)
+	T.Setenv(EnvToken, "")
+	T.Setenv(EnvServerURL, "")
+	home := T.TempDir()
+	dir := filepath.Join(home, ".config", "tc")
+	require.NoError(T, os.MkdirAll(dir, 0o700))
+	data := "default_server: https://tc.example.com/BS\nservers:\n  https://tc.example.com/BS:\n    token: upper\n    RO: \"true\"\n  https://tc.example.com/bs:\n    token: lower\n    ro: \"false\"\n"
+	require.NoError(T, os.WriteFile(filepath.Join(dir, "config.yml"), []byte(data), 0o600))
+
+	reloadFromDisk(T, home)
+	assert.Equal(T, "upper", GetToken())
+	assert.Equal(T, "lower", Get().Servers["https://tc.example.com/bs"].Token)
+	assert.True(T, Get().Servers["https://tc.example.com/BS"].RO)
+	assert.False(T, Get().Servers["https://tc.example.com/bs"].RO)
 }
 
 func TestGetTokenFromEnv(T *testing.T) {

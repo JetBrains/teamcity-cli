@@ -101,3 +101,15 @@ func TestAliasPersistence(t *testing.T) {
 	assert.Contains(t, string(data), "aliases")
 	assert.Contains(t, string(data), "fl")
 }
+
+func TestCaseDistinctAliasesKeepTheirValues(t *testing.T) {
+	saveCfgState(t)
+	home := t.TempDir()
+	reloadFromDisk(t, home)
+
+	require.NoError(t, AddAlias("RL", "run list"))
+	require.NoError(t, AddAlias("rl", "job list"))
+	reloadFromDisk(t, home)
+
+	assert.Equal(t, map[string]string{"RL": "run list", "rl": "job list"}, GetAllAliases())
+}

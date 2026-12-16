@@ -55,7 +55,7 @@ func SetField(key, value, serverURL string) error {
 		if value == "" {
 			return errors.New("value cannot be empty")
 		}
-		normalized := NormalizeURL(value)
+		normalized := ServerKey(NormalizeURL(value))
 		if _, ok := cfg.Servers[normalized]; !ok {
 			return fmt.Errorf("server %q not found in configuration; run 'teamcity auth login --server %s' first", normalized, value)
 		}
@@ -99,7 +99,7 @@ func SetField(key, value, serverURL string) error {
 
 func resolveServerForConfig(serverURL string) (string, error) {
 	if serverURL != "" {
-		return NormalizeURL(serverURL), nil
+		return ServerKey(NormalizeURL(serverURL)), nil
 	}
 	c := Get()
 	if c.DefaultServer == "" {

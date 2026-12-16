@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/JetBrains/teamcity-cli/internal/atomicfile"
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/spf13/viper"
 	"gopkg.in/yaml.v3"
 )
@@ -107,8 +108,58 @@ func Init() error {
 	if err := vi.Unmarshal(cfg); err != nil {
 		return fmt.Errorf("failed to parse config: %w", err)
 	}
+	if err := loadCaseSensitiveMaps(cfg); err != nil {
+		return fmt.Errorf("failed to parse config: %w", err)
+	}
 
 	return nil
+}
+
+// loadCaseSensitiveMaps re-reads servers and aliases with yaml.v3, since Viper lowercases map keys (URL paths and alias names are case-sensitive).
+func loadCaseSensitiveMaps(c *Config) error {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	var raw struct {
+		Servers map[string]yaml.Node `yaml:"servers"`
+		Aliases map[string]yaml.Node `yaml:"aliases"`
+	}
+	if yaml.Unmarshal(data, &raw) != nil {
+		return nil // Viper already decoded it; keep its lowercased keys rather than failing every command
+	}
+	c.Servers, c.Aliases = restoreKeyCase(c.Servers, raw.Servers), restoreKeyCase(c.Aliases, raw.Aliases)
+	if c.Servers == nil {
+		c.Servers = map[string]ServerConfig{}
+	}
+	return nil
+}
+
+// restoreKeyCase re-keys entries with their spelling in the file; keys Viper merged by case get their own value, decoded with Viper's weak, case-insensitive rules.
+func restoreKeyCase[V any](m map[string]V, raw map[string]yaml.Node) map[string]V {
+	if m == nil || raw == nil {
+		return m
+	}
+	folded := map[string]int{}
+	for k := range raw {
+		folded[strings.ToLower(k)]++
+	}
+	out := make(map[string]V, len(raw))
+	for k, node := range raw {
+		v, ok := m[strings.ToLower(k)]
+		var raw any
+		var own V
+		if folded[strings.ToLower(k)] > 1 && node.Decode(&raw) == nil && mapstructure.WeakDecode(raw, &own) == nil {
+			v, ok = own, true
+		}
+		if ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // Get returns the current config
@@ -136,7 +187,7 @@ func SortedServerURLs(c *Config) []string {
 	return urls
 }
 
-// NormalizeURL canonicalizes a user-supplied URL to scheme + host + port + context path (preserving e.g. /bs), adding https:// if no scheme and dropping any query, fragment, and trailing slash.
+// NormalizeURL canonicalizes a user-supplied URL to scheme + host + port + context path (preserving e.g. /bs), adding https:// if no scheme and dropping any query, fragment, and trailing slashes.
 //
 //goland:noinspection HttpUrlsUsage
 func NormalizeURL(u string) string {
@@ -144,15 +195,17 @@ func NormalizeURL(u string) string {
 	if u == "" {
 		return ""
 	}
-	if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+	if !schemeRegex.MatchString(u) {
 		u = "https://" + u
 	}
 	parsed, err := url.Parse(u)
 	if err != nil || parsed.Host == "" {
 		return strings.TrimSuffix(u, "/")
 	}
-	return parsed.Scheme + "://" + parsed.Host + strings.TrimSuffix(parsed.Path, "/")
+	return parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.Path, "/")
 }
+
+var schemeRegex = regexp.MustCompile(`(?i)^https?://`)
 
 func keyringService(serverURL string) string {
 	return "tc:" + serverURL
@@ -161,9 +214,33 @@ func keyringService(serverURL string) string {
 // GetServerURL resolves the target server from TEAMCITY_URL, then the configured default; never from DSL (avoids routing a stored token to an untrusted repo's .teamcity/pom.xml — opt in via `auth login`).
 func GetServerURL() string {
 	if serverUrl := os.Getenv(EnvServerURL); serverUrl != "" {
-		return NormalizeURL(serverUrl)
+		return ServerKey(NormalizeURL(serverUrl))
 	}
-	return cfg.DefaultServer
+	return ServerKey(cfg.DefaultServer)
+}
+
+// ServerKey returns the configured server key for u: u itself, else the only key matching u with a case-insensitive scheme and host.
+func ServerKey(u string) string {
+	if cfg == nil {
+		return u
+	}
+	if _, ok := cfg.Servers[u]; ok {
+		return u
+	}
+	want, err := url.Parse(u)
+	if err != nil {
+		return u
+	}
+	match, n := u, 0
+	for k := range cfg.Servers {
+		if got, err := url.Parse(k); err == nil && got.Path == want.Path && strings.EqualFold(got.Scheme+"://"+got.Host, want.Scheme+"://"+want.Host) {
+			match, n = k, n+1
+		}
+	}
+	if n != 1 {
+		return u
+	}
+	return match
 }
 
 // ResolveServerURL is GetServerURL with a build-level auth fallback (BUILD_URL), matching the client; use it for UI URLs built before a client exists.
@@ -214,6 +291,7 @@ func GetTokenWithSource() (token, source string, keyringErr error) {
 // provides the server URL directly. Returns the token and its source
 // ("keyring" or "config"), or empty strings if none found.
 func GetTokenForServer(serverURL string) (token, source string, keyringErr error) {
+	serverURL = ServerKey(serverURL)
 	server, ok := cfg.Servers[serverURL]
 	if ok && server.User != "" {
 		t, err := keyringGet(keyringService(serverURL), server.User)
@@ -291,27 +369,25 @@ func serverConfigToMap(sc ServerConfig) map[string]any {
 }
 
 func writeConfig() error {
-	// Use a fresh viper instance for writing to avoid stale keys from the
-	// initial file read (viper merges rather than replaces nested maps).
-	w := viper.NewWithOptions(viper.KeyDelimiter("::"))
-	w.SetConfigType("yaml")
-
-	w.Set("default_server", cfg.DefaultServer)
+	// Plain map rather than Viper, which would lowercase server URL keys.
+	out := map[string]any{"default_server": cfg.DefaultServer}
 
 	servers := make(map[string]any, len(cfg.Servers))
 	for serverUrl, sc := range cfg.Servers {
 		servers[serverUrl] = serverConfigToMap(sc)
 	}
-	w.Set("servers", servers)
-	w.Set("aliases", cfg.Aliases)
+	out["servers"] = servers
+	if cfg.Aliases != nil {
+		out["aliases"] = cfg.Aliases
+	}
 	if cfg.Analytics != nil {
-		w.Set("analytics", *cfg.Analytics)
+		out["analytics"] = *cfg.Analytics
 	}
 	if cfg.AnalyticsNoticeShown {
-		w.Set("analytics_notice_shown", true)
+		out["analytics_notice_shown"] = true
 	}
 
-	data, err := yaml.Marshal(w.AllSettings())
+	data, err := yaml.Marshal(out)
 	if err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
@@ -343,6 +419,7 @@ func resolveSymlink(path string) string {
 }
 
 func RemoveServer(serverURL string) error {
+	serverURL = ServerKey(serverURL)
 	if server, ok := cfg.Servers[serverURL]; ok && server.User != "" {
 		_ = keyringDelete(keyringService(serverURL), server.User)
 	}
