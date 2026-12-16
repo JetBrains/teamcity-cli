@@ -80,7 +80,7 @@ func permissionTip(pe *api.PermissionError) string {
 	case api.AuthSourceGuest:
 		return fmt.Sprintf("Guest access lacks %s; run 'teamcity auth login' with an account that has it", ident)
 	}
-	return fmt.Sprintf("Generate a new access token with %s permission in your TeamCity user profile, then run 'teamcity auth login'", ident)
+	return fmt.Sprintf("Generate a new access token with %s permission in your TeamCity user profile, then run 'teamcity auth login --token <token>'", ident)
 }
 
 // hasListCommand reports whether 'teamcity <resource> list' is a real command we can suggest
