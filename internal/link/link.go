@@ -46,6 +46,9 @@ func (s *Server) Resolve(rel string) PathScope {
 			}
 		}
 	}
+	if best.Project != "" && best.Project != s.Project {
+		return best // server-level jobs belong to another project
+	}
 	out := PathScope{
 		Project: cmp.Or(best.Project, s.Project),
 		Job:     cmp.Or(best.Job, s.Job),

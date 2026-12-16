@@ -34,13 +34,15 @@ func TestServerResolveDeepestPath(t *testing.T) {
 			"services/api":    {Project: "API"},
 			"services/api/v2": {Project: "APIv2", Job: "APIv2_Build"},
 			"web":             {Jobs: []string{"Web_Build", "Web_Deploy"}},
+			"tools":           {Project: "Mono"},
 		},
 	}
 
 	assert.Equal(t, PathScope{Project: "Mono", Job: "Mono_Build"}, s.Resolve("docs"))
-	assert.Equal(t, PathScope{Project: "API", Job: "Mono_Build"}, s.Resolve("services/api/handlers"))
+	assert.Equal(t, PathScope{Project: "API"}, s.Resolve("services/api/handlers"), "server-level job belongs to Mono, not API")
 	assert.Equal(t, PathScope{Project: "APIv2", Job: "APIv2_Build"}, s.Resolve("services/api/v2/internal"))
 	assert.Equal(t, PathScope{Project: "Mono", Job: "Mono_Build", Jobs: []string{"Web_Build", "Web_Deploy"}}, s.Resolve("web/components"))
+	assert.Equal(t, PathScope{Project: "Mono", Job: "Mono_Build"}, s.Resolve("tools/gen"), "same project still inherits")
 }
 
 func TestMatchNormalizesURL(t *testing.T) {
