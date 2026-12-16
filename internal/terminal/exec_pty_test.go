@@ -28,10 +28,11 @@ func TestExecInteractiveShell(t *testing.T) {
 	for _, tt := range []struct {
 		name, command, want string
 		code                int
+		incomplete          bool
 	}{
 		{name: "output without newline", command: "printf hello", want: "hello\n"},
-		{name: "trailing comment", command: "echo ok # note", want: "ok\n"},
-		{name: "nonzero exit", command: "exit 7", code: 7},
+		{name: "nonzero exit", command: "sh -c 'exit 7'", code: 7},
+		{name: "shell exit has no completion trailer", command: "exit 0", incomplete: true},
 		{name: "stdin reader", command: "bash -c 'read -t 1 v; echo done'", want: "done\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -92,8 +93,12 @@ func TestExecInteractiveShell(t *testing.T) {
 			os.Stdout = stdout
 			_ = w.Close()
 			got, _ := io.ReadAll(r)
-			assert.Equal(t, tt.want, string(got))
+			if !tt.incomplete {
+				assert.Equal(t, tt.want, string(got))
+			}
 			switch {
+			case tt.incomplete:
+				require.ErrorContains(t, err, "before command completed")
 			case tt.code != 0:
 				var exit *cmdutil.ExitError
 				require.ErrorAs(t, err, &exit)

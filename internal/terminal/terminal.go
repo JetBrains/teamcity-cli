@@ -320,9 +320,9 @@ func (tc *Conn) Exec(ctx context.Context, command string) error {
 	}
 }
 
-// execCommand wraps the command in a two-line subshell so the shell reads the trailer before running it; neither a trailing comment nor a stdin read can swallow it ($? is numeric in sh, boolean in PowerShell).
+// execCommand sends one line, which the shell reads whole before running, so a stdin read cannot swallow the trailer ($? is numeric in sh, boolean in PowerShell).
 func execCommand(command, marker string) string {
-	return fmt.Sprintf("echo %s; (%s\r); echo \"%s:$?\"; exit\r", marker, command, marker)
+	return fmt.Sprintf("echo %s; %s; echo \"%s:$?\"; exit\r", marker, command, marker)
 }
 
 func execExitCode(content, marker string) (int, bool) {
