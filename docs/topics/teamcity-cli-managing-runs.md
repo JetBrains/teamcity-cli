@@ -835,6 +835,10 @@ Output as JSON
 
 ## Watching a run
 
+Watches and `run log --follow` report their status with [OSC 7501](https://www.superlogical.com/rex/docs/build/program-status),
+so supporting terminals such as Rex show working, done, or error. Stopping a watch reports idle and leaves the
+build running. Reports go to terminal stderr only and are suppressed for `--json`, CI, and `TERM=dumb`.
+
 Monitor a running build with live updates:
 
 ```Shell

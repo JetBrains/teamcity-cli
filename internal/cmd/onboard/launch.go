@@ -47,7 +47,7 @@ func launchAgent(f *cmdutil.Factory, ag agent, hc handoverContext) (string, erro
 		}
 		// TODO: copy pending design review
 		rerun := false
-		if err := confirm("Run "+ag.label+" again? It may repeat changes it already made.", &rerun); err != nil {
+		if err := confirm(f.Printer, "Run "+ag.label+" again? It may repeat changes it already made.", &rerun); err != nil {
 			return promptOutcome(err, analytics.OnboardingOutcomeRerunDeclined), err
 		}
 		if !rerun {

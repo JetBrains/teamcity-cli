@@ -11,6 +11,7 @@ import (
 
 	"github.com/JetBrains/teamcity-cli/api"
 	"github.com/JetBrains/teamcity-cli/internal/analytics"
+	"github.com/JetBrains/teamcity-cli/internal/output"
 	"github.com/charmbracelet/huh"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -98,7 +99,7 @@ func TestPickAgentSingleSkipsPrompt(t *testing.T) {
 func stubConfirm(t *testing.T, answer bool) {
 	t.Helper()
 	orig := confirm
-	confirm = func(_ string, v *bool) error {
+	confirm = func(_ *output.Printer, _ string, v *bool) error {
 		*v = answer
 		return nil
 	}
@@ -109,7 +110,7 @@ func stubConfirm(t *testing.T, answer bool) {
 func stubConfirmErr(t *testing.T, err error) {
 	t.Helper()
 	orig := confirm
-	confirm = func(string, *bool) error { return err }
+	confirm = func(*output.Printer, string, *bool) error { return err }
 	t.Cleanup(func() { confirm = orig })
 }
 

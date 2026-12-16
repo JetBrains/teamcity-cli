@@ -71,7 +71,7 @@ func allowOutsideSandbox(f *cmdutil.Factory, ag agent, repoDir string) (sandboxO
 		f.Printer.Info("%s", line)
 	}
 	allowed := true
-	if err := confirm(access.question, &allowed); err != nil {
+	if err := confirm(f.Printer, access.question, &allowed); err != nil {
 		return sandboxOutcome{}, err
 	}
 	if !allowed {

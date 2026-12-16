@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/JetBrains/teamcity-cli/internal/analytics"
+	"github.com/JetBrains/teamcity-cli/internal/output"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -23,7 +24,7 @@ func isolateAgentConfigs(t *testing.T) (claudeDir, codexDir string) {
 func failOnConfirm(t *testing.T) {
 	t.Helper()
 	orig := confirm
-	confirm = func(title string, _ *bool) error {
+	confirm = func(_ *output.Printer, title string, _ *bool) error {
 		t.Errorf("unexpected question: %s", title)
 		return nil
 	}

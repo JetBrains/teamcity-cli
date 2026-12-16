@@ -101,7 +101,7 @@ func handOver(f *cmdutil.Factory, client api.ClientInterface, repo repository, p
 
 	// TODO: copy pending design review
 	proceed := true
-	if err := confirm("Continue onboarding with "+ag.label+"?", &proceed); err != nil {
+	if err := confirm(f.Printer, "Continue onboarding with "+ag.label+"?", &proceed); err != nil {
 		return promptOutcome(err, analytics.OnboardingOutcomeHandoverDeclined), err
 	}
 	if !proceed {
