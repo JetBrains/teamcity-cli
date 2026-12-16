@@ -142,6 +142,9 @@ def extract_events_atif(trajectory: dict) -> ClaudeEvents:
                 _process_tool_call(events, "Bash", {"command": _shell_command(args)})
             else:
                 _process_tool_call(events, name, args)
+        for res in (step.get("observation") or {}).get("results") or []:
+            if call_id := res.get("source_call_id"):
+                events.tool_results[call_id] = {"content": [{"type": "text", "text": _text(res.get("content"))}]}
     final = trajectory.get("final_metrics") or {}
     events.input_tokens = final.get("total_prompt_tokens") or 0
     events.output_tokens = final.get("total_completion_tokens") or 0

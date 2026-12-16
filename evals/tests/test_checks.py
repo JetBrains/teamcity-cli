@@ -517,7 +517,8 @@ def test_atif_trajectory_feeds_the_same_checks():
     trajectory = {"steps": [
         {"step_id": 1, "source": "user", "message": "find failed builds"},
         {"step_id": 2, "source": "agent", "message": "Listing runs.", "tool_calls": [
-            {"tool_call_id": "a", "function_name": "Bash", "arguments": {"command": "teamcity run list --status failure --json"}}]},
+            {"tool_call_id": "a", "function_name": "Bash", "arguments": {"command": "teamcity run list --status failure --json"}}],
+         "observation": {"results": [{"source_call_id": "a", "content": "123456 failure"}]}},
         {"step_id": 3, "source": "agent", "message": "", "tool_calls": [
             {"tool_call_id": "b", "function_name": "exec_command", "arguments": {"cmd": ["bash", "-lc", "teamcity run log 123456 --failed"]}}]},
         {"step_id": 4, "source": "agent", "message": [{"type": "text", "text": "Run 123456 failed in step Compile."}]},
@@ -525,6 +526,7 @@ def test_atif_trajectory_feeds_the_same_checks():
     e = extract_events_atif(trajectory)
     assert e.commands_run == ["teamcity run list --status failure --json", "teamcity run log 123456 --failed"]
     assert e.num_turns == 3 and e.input_tokens == 900
+    assert e.tool_results["a"] == {"content": [{"type": "text", "text": "123456 failure"}]}
     r = EvalRunner(e)
     assert r.has_subcommand("run", "log") and r.has_flag("--failed")
     assert "Compile" in r.text
