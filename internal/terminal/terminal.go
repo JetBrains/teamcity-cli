@@ -320,9 +320,9 @@ func (tc *Conn) Exec(ctx context.Context, command string) error {
 	}
 }
 
-// execCommand reports $? on its own line so a trailing comment cannot swallow it (numeric in sh, boolean in PowerShell).
+// execCommand wraps the command in a two-line subshell so the shell reads the trailer before running it; neither a trailing comment nor a stdin read can swallow it ($? is numeric in sh, boolean in PowerShell).
 func execCommand(command, marker string) string {
-	return fmt.Sprintf("echo %s; %s\recho \"%s:$?\"; exit\r", marker, command, marker)
+	return fmt.Sprintf("echo %s; (%s\r); echo \"%s:$?\"; exit\r", marker, command, marker)
 }
 
 func execExitCode(content, marker string) (int, bool) {
@@ -373,14 +373,12 @@ func stripANSI(s string) string {
 
 func extractExecOutput(raw, marker string) string {
 	raw = normalizeLineEndings(stripANSI(raw))
-	before, after, ok := strings.Cut(raw, marker+"\n")
+	_, after, ok := strings.Cut(raw, marker+"\n")
 	if !ok {
 		return ""
 	}
 	raw, _, _ = strings.Cut(after, marker)
-	// The shell prints its prompt again before reading the trailer line.
-	prompt := before[strings.LastIndex(before, "\n")+1:]
-	return strings.TrimSpace(strings.TrimSuffix(raw, prompt))
+	return strings.TrimSpace(raw)
 }
 
 func (tc *Conn) Close() {
