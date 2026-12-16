@@ -106,6 +106,9 @@ func TestParseNotFound(T *testing.T) {
 		{"No project found by locator 'MyProj'.", "project", "MyProj"},
 		{"No user found by locator 'alice'.", "user", "alice"},
 		{"No agent found by locator 'build-agent-01'.", "agent", "build-agent-01"},
+		{"No build found by locator 'buildType:(id:MyProject_Build),number:42'.", "run", ""},
+		{"No agent found by locator 'name:NonExistentAgent'.", "agent", ""},
+		{"No build found by locator 'buildType:(id:Job),id:42'.", "run", "42"},
 		{"something else entirely", "", ""},
 		{"", "", ""},
 	}

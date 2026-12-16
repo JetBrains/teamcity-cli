@@ -884,3 +884,56 @@ func TestPrettyPrintJSON(T *testing.T) {
 		})
 	}
 }
+
+// `-X get` is a GET; --paginate must accept it.
+func TestAPIPaginateLowercaseMethod(t *testing.T) {
+	setupMockServerForAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "build": []map[string]int{{"id": 1}}})
+	})
+	var out bytes.Buffer
+	rootCmd := createTestRootCmd()
+	rootCmd.SetArgs([]string{"api", "/app/rest/builds", "-X", "get", "--paginate"})
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&out)
+	require.NoError(t, rootCmd.Execute())
+}
+
+// A URL field value must reach the server as the string it was given, not {"https":"//..."}.
+func TestAPIFieldURLValueStaysString(t *testing.T) {
+	var got map[string]any
+	setupMockServerForAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	})
+	var out bytes.Buffer
+	rootCmd := createTestRootCmd()
+	rootCmd.SetArgs([]string{"api", "/app/rest/vcs-roots", "-X", "POST", "-f", "url=https://github.com/org/repo.git", "-f", "properties=url:https://github.com/org/repo.git"})
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&out)
+	require.NoError(t, rootCmd.Execute())
+	assert.Equal(t, "https://github.com/org/repo.git", got["url"])
+	assert.Equal(t, map[string]any{"url": "https://github.com/org/repo.git"}, got["properties"])
+}
+
+// --paginate --slurp must work on standard paginated collections such as testOccurrences.
+func TestAPISlurpFallsBackToSingleArrayKey(t *testing.T) {
+	page := 0
+	setupMockServerForAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		page++
+		w.Header().Set("Content-Type", "application/json")
+		if page == 1 {
+			_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "nextHref": "/app/rest/testOccurrences?locator=build:1,start:1",
+				"prevHref": nil, "testOccurrence": []map[string]string{{"id": "a"}}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"count": 1, "testOccurrence": []map[string]string{{"id": "b"}}})
+	})
+	var out bytes.Buffer
+	rootCmd := createTestRootCmd()
+	rootCmd.SetArgs([]string{"api", "/app/rest/testOccurrences?locator=build:1", "--paginate", "--slurp"})
+	rootCmd.SetOut(&out)
+	rootCmd.SetErr(&out)
+	require.NoError(t, rootCmd.Execute())
+}

@@ -20,8 +20,8 @@ var (
 	// projectRE captures a trailing `in project [with internal id]: '<id>'`.
 	projectRE = regexp.MustCompile(`in\s+project(?:\s+with\s+internal\s+id)?:\s*['"]?([^'"\s.]+)['"]?`)
 
-	// notFoundRE matches `No <kind> found by locator '…id:X…'`.
-	notFoundRE = regexp.MustCompile(`^No (build types?|build|project|user|agent) found by locator '(?:[^']*?id:)?([^,')]+)`)
+	// notFoundRE matches `No <kind> found by locator '<locator>'`.
+	notFoundRE = regexp.MustCompile(`^No (build types?|build|project|user|agent) found by locator '([^']*)'`)
 	// nothingFoundRE matches `Nothing is found by locator 'count:1,<kind>:(id:X)…'`.
 	nothingFoundRE = regexp.MustCompile(`Nothing is found by locator '[^']*?(buildType|project|user|agent):?\(?[^']*?id:([^,')]+)`)
 
@@ -119,10 +119,32 @@ func parsePermission(msg string) (permission, project string) {
 	return
 }
 
+// locatorID returns a bare locator value or its top-level `id:` dimension, never a nested one.
+func locatorID(loc string) string {
+	if !strings.ContainsAny(loc, ":,()") {
+		return loc
+	}
+	depth, start := 0, 0
+	for i := 0; i <= len(loc); i++ {
+		switch {
+		case i < len(loc) && loc[i] == '(':
+			depth++
+		case i < len(loc) && loc[i] == ')':
+			depth--
+		case depth == 0 && (i == len(loc) || loc[i] == ','):
+			if v, ok := strings.CutPrefix(loc[start:i], "id:"); ok {
+				return v
+			}
+			start = i + 1
+		}
+	}
+	return ""
+}
+
 // parseNotFound extracts the resource kind and id from a 404 locator message.
 func parseNotFound(msg string) (resource, id string) {
 	if m := notFoundRE.FindStringSubmatch(msg); m != nil {
-		return cmp.Or(resourceAliases[m[1]], m[1]), m[2]
+		return cmp.Or(resourceAliases[m[1]], m[1]), locatorID(m[2])
 	}
 	if m := nothingFoundRE.FindStringSubmatch(msg); m != nil {
 		return cmp.Or(resourceAliases[m[1]], m[1]), m[2]
