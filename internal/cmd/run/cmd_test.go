@@ -3,11 +3,13 @@ package run_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,6 +17,7 @@ import (
 	"github.com/JetBrains/teamcity-cli/api"
 	"github.com/JetBrains/teamcity-cli/internal/cmd"
 	"github.com/JetBrains/teamcity-cli/internal/cmdtest"
+	"github.com/JetBrains/teamcity-cli/internal/cmdutil"
 	"github.com/JetBrains/teamcity-cli/internal/config"
 	"github.com/JetBrains/teamcity-cli/internal/output"
 )
@@ -943,4 +946,81 @@ func TestRunStartPerRootRevisionsPayload(t *testing.T) {
 	assert.Equal(t, "logical", captured.BranchName)
 	assert.Equal(t, api.Revision{Version: "abc", VcsBranchName: "refs/heads/feature", VcsRootInstance: &api.VcsRootInstanceRef{VcsRootID: "A"}}, captured.Revisions.Revision[0])
 	assert.Equal(t, api.Revision{Version: "def", VcsBranchName: "refs/heads/main", VcsRootInstance: &api.VcsRootInstanceRef{VcsRootID: "B"}}, captured.Revisions.Revision[1])
+}
+
+func TestRunArtifactsJobJSONIsValid(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	stdout, _ := runListSplit(t, ts, "run", "artifacts", "--job", testJob, "--json")
+	assert.True(t, json.Valid([]byte(stdout)), "stdout is not valid JSON:\n%s", stdout)
+}
+
+func handleErrorStatusBuild(ts *cmdtest.TestServer) {
+	ts.Handle("GET /app/rest/builds/id:", func(w http.ResponseWriter, r *http.Request) {
+		cmdtest.JSON(w, api.Build{ID: 1, Number: "1", State: "finished", Status: "ERROR", BuildTypeID: testJob})
+	})
+}
+
+func TestRunLogFollowJSONErrorStatusIsFailure(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	handleErrorStatusBuild(ts)
+	err := cmdtest.CaptureErr(t, ts.Factory, "run", "log", "1", "--follow", "--json")
+	ee, ok := errors.AsType[*cmdutil.ExitError](err)
+	require.True(t, ok, "want ExitError, got %v", err)
+	assert.Equal(t, cmdutil.ExitFailure, ee.Code)
+}
+
+func TestRunWatchJSONErrorStatusIsFailure(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	handleErrorStatusBuild(ts)
+	err := cmdtest.CaptureErr(t, ts.Factory, "run", "watch", "1", "--json")
+	ee, ok := errors.AsType[*cmdutil.ExitError](err)
+	require.True(t, ok, "want ExitError, got %v", err)
+	assert.Equal(t, cmdutil.ExitFailure, ee.Code)
+}
+
+func TestRunWatchTimeoutDuringRequest(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("GET /app/rest/builds/id:", func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(2 * time.Second):
+		}
+		cmdtest.JSON(w, api.Build{ID: 1, Number: "1", State: "running", BuildTypeID: testJob})
+	})
+	err := cmdtest.CaptureErr(t, ts.Factory, "run", "watch", "1", "--timeout", "200ms")
+	ee, ok := errors.AsType[*cmdutil.ExitError](err)
+	require.True(t, ok, "want ExitError{ExitTimeout}, got %T: %v", err, err)
+	assert.Equal(t, cmdutil.ExitTimeout, ee.Code)
+}
+
+func TestRunRestartKeepsRevision(t *testing.T) {
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("GET /app/rest/builds/id:", func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"id":1,"number":"1","state":"finished","status":"FAILURE","buildTypeId":"TestProject_Build","branchName":"main",
+			"revisions":{"revision":[{"version":"deadbeefcafe","vcsBranchName":"refs/heads/main","vcs-root-instance":{"vcs-root-id":"Root1"}}]}}`)
+	})
+	var captured api.TriggerBuildRequest
+	ts.Handle("POST /app/rest/buildQueue", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&captured)
+		cmdtest.JSON(w, api.Build{ID: 100, Number: "100", State: "queued", BuildTypeID: testJob})
+	})
+
+	cmdtest.CaptureOutput(t, ts.Factory, "run", "restart", "1")
+
+	require.NotNil(t, captured.Revisions)
+	assert.Equal(t, []api.Revision{{Version: "deadbeefcafe", VcsBranchName: "refs/heads/main", VcsRootInstance: &api.VcsRootInstanceRef{VcsRootID: "Root1"}}}, captured.Revisions.Revision)
+}
+
+func TestRunLogWebURLWithQuery(t *testing.T) {
+	var opened string
+	orig := cmdutil.OpenInBrowser
+	t.Cleanup(func() { cmdutil.OpenInBrowser = orig })
+	cmdutil.OpenInBrowser = func(u string) error { opened = u; return nil }
+
+	ts := cmdtest.SetupMockClient(t)
+	ts.Handle("GET /app/rest/builds/id:", func(w http.ResponseWriter, r *http.Request) {
+		cmdtest.JSON(w, api.Build{ID: 1, Number: "1", State: "finished", BuildTypeID: testJob, WebURL: ts.URL + "/viewLog.html?buildId=1"})
+	})
+	cmdtest.CaptureOutput(t, ts.Factory, "run", "log", "1", "--web")
+	assert.Equal(t, ts.URL+"/viewLog.html?buildId=1&buildTab=buildLog", opened)
 }

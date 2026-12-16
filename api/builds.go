@@ -274,6 +274,7 @@ type RunBuildOptions struct {
 	PersonalChangeID          string
 	Revision                  string
 	Revisions                 []RevisionSpec // Per-root pins; cannot be combined with Revision.
+	ExactRevisions            []Revision     // Sent as-is without root validation, e.g. copied from an existing run.
 	SnapshotDependencies      []int
 	FreezeSettings            *bool // nil = build configuration default; true = settings from VCS; false = current server settings
 }
@@ -346,7 +347,9 @@ func (c *Client) RunBuild(buildTypeID string, opts RunBuildOptions) (*Build, err
 		req.SnapshotDependencies = &SnapshotDepBuilds{Build: refs}
 	}
 
-	if opts.Revision != "" || len(opts.Revisions) > 0 {
+	if len(opts.ExactRevisions) > 0 {
+		req.Revisions = &Revisions{Revision: opts.ExactRevisions}
+	} else if opts.Revision != "" || len(opts.Revisions) > 0 {
 		revisions, err := c.resolveBuildRevisions(buildTypeID, opts)
 		if err != nil {
 			return nil, err

@@ -320,3 +320,19 @@ func TestRunDiffIdenticalBuilds(t *testing.T) {
 	got := cmdtest.CaptureOutput(t, ts.Factory, "run", "diff", "1", "1")
 	assert.Contains(t, got, "No differences found")
 }
+
+func TestRunDiffChangesFetchFailure(t *testing.T) {
+	ts := setupDiffServer(t)
+	ts.Handle("GET /app/rest/changes", func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.RawQuery, "id%3A1") || strings.Contains(r.URL.RawQuery, "id:1") {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		cmdtest.JSON(w, api.ChangeList{Count: 1, Change: []api.Change{{ID: 2, Version: "bbb2222", Username: "bob"}}})
+	})
+
+	got := cmdtest.CaptureOutput(t, ts.Factory, "run", "diff", "1", "2")
+
+	assert.NotContains(t, got, "CHANGES")
+	assert.NotContains(t, got, "bbb2222")
+}

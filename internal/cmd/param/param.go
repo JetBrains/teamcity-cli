@@ -141,7 +141,7 @@ func runParamList(f *cmdutil.Factory, resource, id string, opts *cmdutil.ListOpt
 
 	for _, param := range params.Property {
 		value := param.Value
-		if param.Type != nil && param.Type.RawValue == "password" {
+		if param.Type != nil && param.Type.IsPassword() {
 			value = "********"
 		}
 
@@ -200,7 +200,7 @@ func runParamGet(f *cmdutil.Factory, id, name string, jsonOutput bool, paramAPI 
 	}
 
 	value := param.Value
-	if param.Type != nil && param.Type.RawValue == "password" {
+	if param.Type != nil && param.Type.IsPassword() {
 		value = "********"
 	}
 

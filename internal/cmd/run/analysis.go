@@ -342,12 +342,17 @@ func testStatusLabel(t api.TestOccurrence) string {
 	}
 }
 
-func runTestsBrowserURL(webURL string, opts *runTestsOptions) string {
+// withBuildTab appends a buildTab query parameter to a run's web URL.
+func withBuildTab(webURL, tab string) string {
 	separator := "?"
 	if strings.Contains(webURL, "?") {
 		separator = "&"
 	}
-	link := webURL + separator + "buildTab=tests"
+	return webURL + separator + "buildTab=" + tab
+}
+
+func runTestsBrowserURL(webURL string, opts *runTestsOptions) string {
+	link := withBuildTab(webURL, "tests")
 	if opts.failed {
 		return link + "&status=failed"
 	}

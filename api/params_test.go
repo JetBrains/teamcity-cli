@@ -177,3 +177,14 @@ func TestParameterTypeJSON(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, strings.Contains(string(data), `"rawValue":"password"`))
 }
+
+func TestParameterTypeIsPassword(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"password": true,
+		"password display='hidden' label='Secret'": true,
+		"passwordless": false,
+		"text":         false,
+	} {
+		assert.Equal(t, want, (&ParameterType{RawValue: raw}).IsPassword(), raw)
+	}
+}

@@ -14,7 +14,6 @@ import (
 	"github.com/JetBrains/teamcity-cli/internal/analytics"
 	"github.com/JetBrains/teamcity-cli/internal/cmdutil"
 	"github.com/JetBrains/teamcity-cli/internal/output"
-	"github.com/pkg/browser"
 	"github.com/spf13/cobra"
 )
 
@@ -216,7 +215,7 @@ func runRunLog(f *cmdutil.Factory, runID string, opts *runLogOptions) error {
 		if err != nil {
 			return err
 		}
-		return browser.OpenURL(build.WebURL + "?buildTab=buildLog")
+		return cmdutil.OpenInBrowser(withBuildTab(build.WebURL, "buildLog"))
 	}
 
 	mode := analytics.LogModeFull
@@ -509,14 +508,7 @@ func printFollowMessage(w io.Writer, msg api.BuildMessage, showVerbose, raw, jso
 
 func buildFinishedResult(ctx context.Context, p *output.Printer, client api.ClientInterface, build *api.Build, jsonOut bool) error {
 	if jsonOut {
-		switch build.Status {
-		case "SUCCESS":
-			return nil
-		case "FAILURE":
-			return &cmdutil.ExitError{Code: cmdutil.ExitFailure}
-		default:
-			return &cmdutil.ExitError{Code: cmdutil.ExitCancelled}
-		}
+		return cmdutil.BuildStatusExit(build.Status)
 	}
 	_, _ = fmt.Fprintln(p.Out)
 	return cmdutil.BuildResultError(ctx, p, client, build, true)

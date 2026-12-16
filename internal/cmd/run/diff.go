@@ -309,21 +309,21 @@ func computeTestDiffs(t1, t2, s1, s2 *api.TestOccurrences) (summaryChanged bool,
 }
 
 func computeChangeDiffs(c1, c2 *api.ChangeList) (onlyIn1, onlyIn2 []api.Change) {
+	if c1 == nil || c2 == nil {
+		return nil, nil
+	}
+
 	set1 := changeVersionSet(c1)
 	set2 := changeVersionSet(c2)
 
-	if c1 != nil {
-		for _, c := range c1.Change {
-			if _, ok := set2[c.Version]; !ok {
-				onlyIn1 = append(onlyIn1, c)
-			}
+	for _, c := range c1.Change {
+		if _, ok := set2[c.Version]; !ok {
+			onlyIn1 = append(onlyIn1, c)
 		}
 	}
-	if c2 != nil {
-		for _, c := range c2.Change {
-			if _, ok := set1[c.Version]; !ok {
-				onlyIn2 = append(onlyIn2, c)
-			}
+	for _, c := range c2.Change {
+		if _, ok := set1[c.Version]; !ok {
+			onlyIn2 = append(onlyIn2, c)
 		}
 	}
 	return onlyIn1, onlyIn2
@@ -724,7 +724,7 @@ func statusString(b *api.Build) string {
 func paramMap(pl *api.ParameterList) map[string]string {
 	m := make(map[string]string, len(pl.Property))
 	for _, p := range pl.Property {
-		if p.Type != nil && p.Type.RawValue == "password" {
+		if p.Type != nil && p.Type.IsPassword() {
 			continue
 		}
 		m[p.Name] = p.Value
@@ -762,10 +762,8 @@ func isAutoParam(name string) bool {
 
 func changeVersionSet(cl *api.ChangeList) map[string]struct{} {
 	m := make(map[string]struct{})
-	if cl != nil {
-		for _, c := range cl.Change {
-			m[c.Version] = struct{}{}
-		}
+	for _, c := range cl.Change {
+		m[c.Version] = struct{}{}
 	}
 	return m
 }
