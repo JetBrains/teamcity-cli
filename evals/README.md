@@ -20,16 +20,22 @@ server, live-data drift cancels out of the difference.
 
 ## Quick start
 
-```bash
-just eval-setup                  # install dependencies
-cp evals/.env.example evals/.env # configure (1Password refs or literals)
+Runs execute in [Harbor](https://github.com/harbor-framework/harbor) on local Docker. Needs
+Docker, Go, [uv](https://docs.astral.sh/uv/) and `uv tool install harbor`.
 
-just eval --runs=2 -n 8          # full suite, both treatments
-just eval --task=investigate-failure --treatment=CURRENT
+```bash
+just eval -k 2                   # full suite, both treatments, 2 attempts each
+just eval -i investigate-failure # one task
 just eval-unit                   # harness unit tests only (no server, no API)
-just eval-diff                   # gate/report the current branch's results
 just eval-diff results/A results/B   # informational A/B diff
+harbor view evals/results/<experiment>/jobs   # browse trajectories
 ```
+
+`just eval` resolves `evals/.env` through 1Password and runs `scripts/run-harbor.sh`: it builds
+the base image, runs a CONTROL and a CURRENT (`--skill`) job with the `claude-code` agent,
+imports the trials with `scripts/harbor_import.py` (checks, LLM judge, Langfuse), gates them
+with `compare.py` and writes `report.html` (`scripts/report.py`). Extra arguments go to
+`harbor run`.
 
 ## Architecture
 
@@ -43,16 +49,15 @@ evals/
 ├── harbor/              # Base image, entrypoint and ATIF verifier for Harbor runs
 ├── checks.py            # CHECK_REGISTRY — deterministic check functions
 ├── cli_schema.json      # GENERATED command/flag allowlist (gitignored)
-├── conftest.py          # Treatments, parametrization, provenance, schema gen
 ├── scaffold/
-│   ├── claude.py        # Runs Claude Code with an isolated HOME per run
-│   ├── events.py        # stream-json and ATIF → commands/tools/tokens/skills
+│   ├── events.py        # ATIF → commands/tools/tokens/skills
 │   ├── runner.py        # EvalRunner: tokenized command matching, results
 │   ├── graders.py       # LLM judge (advisory, fails closed)
-│   ├── sentry_log.py    # Sentry traces (never used for gating)
-│   └── langfuse_log.py  # Langfuse traces + scores (never used for gating)
+│   ├── langfuse_log.py  # Langfuse traces + scores (never used for gating)
+│   └── skill.py         # Resolves the pinned teamcity-cli skill
+├── scripts/run-harbor.sh    # The eval runner: Harbor jobs → import → gate → report
+├── scripts/harbor_import.py # Harbor trials → per-run JSON, judge, Langfuse
 ├── scripts/compare.py   # Statistical gate: paired lift ± CI, pass^k
-├── tests/test_tasks.py  # The eval runner (pytest parametrizes task×treatment)
 ├── tests/test_checks.py # Unit tests for the harness itself
 └── results/<experiment>/  # Per-run JSON artifacts + gate_summary.json
 ```
@@ -71,13 +76,12 @@ evals/
    deterministic pass rate. If the judge is unavailable the dimension is
    recorded as *ungraded* — it fails closed, not open.
 3. **Metadata**, not scores: whether the skill was available (treatment) vs
-   actually invoked (observed), full provenance (git SHA, CLI/claude/skill
-   versions, model, task-set hash).
+   actually invoked (observed), model and agent.
 
-**Pytest pass/fail means harness health only.** A CONTROL run scoring zero
-checks is a *measurement* — the baseline being weak is the point, not a test
-failure. Only harness breakage (claude crashed, unparseable output) fails
-pytest.
+The verifier grades the ATIF trajectory in the agent's container, because a separate verifier
+does not receive the trajectory; `harbor lint` flags this as `shared-verifier`. The task passes
+the server as `TC_EVAL_URL`/`TC_EVAL_TOKEN`, and `harbor/entrypoint.sh` writes them into the CLI
+config instead of `TEAMCITY_*` env vars, the way most agent sessions authenticate.
 
 ## The gate (`scripts/compare.py`)
 
@@ -152,15 +156,11 @@ correct and cheap, and give a baseline for code-mode style surfaces.
 | `ANTHROPIC_BASE_URL` | No       | Custom Anthropic API base URL to be used by Claude Code  |
 | `TEAMCITY_URL`       | Yes      | TeamCity server URL                                      |
 | `TEAMCITY_TOKEN`     | Yes      | TeamCity API token                                       |
-| `SENTRY_DSN`         | No       | Ingest-only — sends observability traces to Sentry       |
-| `SENTRY_ENVIRONMENT` | No       | Sentry environment tag (default: `eval`)                 |
 | `LANGFUSE_PUBLIC_KEY`| No       | Ingest-only — enables Langfuse traces + scores           |
 | `LANGFUSE_SECRET_KEY`| No       | Langfuse secret key (paired with the public key)         |
 | `LANGFUSE_HOST`      | No       | Langfuse base URL (e.g. a self-hosted instance)          |
-| `BENCH_CC_MODEL`     | No       | Claude model (default: `claude-sonnet-5-5`)              |
-| `BENCH_AUTH`         | No       | `config` puts the token in the CLI config, not env (keyring-like) |
-| `BENCH_TIMEOUT`      | No       | Task timeout in seconds (default: 300)                   |
-| `BENCH_LOCAL`        | No       | Set to `1` to skip Docker and run Claude locally         |
+| `EVAL_MODEL`         | No       | Harbor model (default: `anthropic/claude-sonnet-5-5`)    |
+| `BRANCH_NAME`        | No       | Names the experiment directory (default: a timestamp)    |
 | `GATE_MODE`          | No       | `warn` (default) or `enforce`                            |
 | `GATE_LIFT_FLOOR`    | No       | Lift CI lower-bound threshold (default `-0.05`)          |
 
@@ -171,22 +171,13 @@ lives server-side (`teamcity pipeline pull` to inspect, edit → `teamcity
 pipeline validate` → `teamcity pipeline push` to change). Per run: build
 the CLI from the commit under test →
 change-gate (skips with an explicit `SKIPPED` build status unless `evals/`,
-the schema generator, or `go.mod`/`go.sum` — which pin the skill — changed) → pinned
-`@anthropic-ai/claude-code` install → schema generation → `pytest tests/
---runs=2 -n 8` → gate. Pytest and the gate exit codes both propagate — nothing
+the schema generator, or `go.mod`/`go.sum` — which pin the skill — changed) →
+`evals/scripts/run-harbor.sh -k 2`. The gate exit code propagates — nothing
 is `|| true`'d away.
 
 Known gaps (deliberate, next phases): no nightly schedule (pipelines YAML has
 no trigger support — add via UI), live server instead of record/replay
 cassettes, judge uncalibrated against human labels.
-
-## Sentry
-
-When `SENTRY_DSN` is set, each run is pushed as a `gen_ai.invoke_agent`
-transaction (one `gen_ai.execute_tool` child span per tool call) tagged with
-`experiment_id`/`task`/`treatment`/`skill_available`/`skill_invoked` plus full
-provenance. Sentry is dashboards and drill-down only — gating always runs on
-the local `results/` artifacts, which are the authoritative record.
 
 ## Langfuse
 
@@ -196,30 +187,8 @@ agent root, a generation child carrying token usage, and one `tool` span per
 tool call. Quality signals are first-class **scores** — `pass_rate`, `passed`,
 `pass_bucket`, `skill_invoked`, `duration_sec`, `num_turns`, `total_tokens`, and
 `judge:<dim>` — so dashboards aggregate them natively without span-timing hacks.
-Sentry and Langfuse both emit when configured; each is a no-op when its keys are
-unset. Like Sentry, Langfuse is observability only — gating always runs on the
-local `results/` artifacts.
-
-## Running tasks in Harbor
-
-The tasks use [Harbor](https://github.com/harbor-framework/harbor)'s format, so the same
-directories also run there (any Harbor agent and model, results in `harbor view`). The
-verifier grades the ATIF trajectory with the same checks; the reward is the check pass rate.
-The pytest harness above stays the gate for now.
-
-```bash
-just eval-harbor                                   # all tasks, both arms, Sonnet 5.5, 2 attempts
-just eval-harbor anthropic/claude-sonnet-5-5 1 -i flaky-tests -i trigger-history
-harbor view evals/results/<experiment>/jobs        # browse trajectories
-```
-
-`eval-harbor` builds the image, runs a CONTROL and a CURRENT (`--skill`) job on local Docker,
-converts the trials with `scripts/harbor_import.py`, gates them with `compare.py`, and writes
-`report.html` (`scripts/report.py`) for a TeamCity report tab. The verifier shares the agent's
-container because a separate verifier does not receive the trajectory; `harbor lint` flags this
-as `shared-verifier`.
-
-`TEAMCITY_URL` and `TEAMCITY_TOKEN` are read from your environment (`[environment.env]`).
+It is a no-op when its keys are unset. Langfuse is observability only — gating
+always runs on the local `results/` artifacts.
 
 ## Adding a task
 

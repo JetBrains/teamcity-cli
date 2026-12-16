@@ -1,5 +1,5 @@
 # Base image for Harbor runs of the eval tasks: the CLI, the shared checks and the verifier.
-# Build from the repo root with `just eval-harbor-image`; each task's environment/Dockerfile starts FROM it.
+# Built by evals/scripts/run-harbor.sh; each task's environment/Dockerfile starts FROM it.
 FROM ubuntu:24.04
 
 RUN apt-get update && apt-get install -y --no-install-recommends python3 curl ca-certificates git \

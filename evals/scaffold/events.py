@@ -1,8 +1,7 @@
-"""Parse Claude Code stream-json output into structured events."""
+"""Parse Harbor ATIF trajectories into structured events."""
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass, field
 
@@ -44,92 +43,6 @@ class ClaudeEvents:
             "output_tokens": self.output_tokens,
             "total_tokens": self.input_tokens + self.output_tokens,
         }
-
-
-def extract_events(raw_output: str) -> ClaudeEvents:
-    """Parse Claude's --output-format stream-json into ClaudeEvents."""
-    events = ClaudeEvents()
-    seen_tool_ids: set[str] = set()
-    tool_id_to_index: dict[str, int] = {}
-    result_totals = [0, 0, 0, 0]  # turns, duration_ms, input_tokens, output_tokens
-    saw_result = False
-
-    for line in raw_output.strip().splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-
-        msg_type = obj.get("type", "")
-
-        # --- Result message: duration, turns, tokens ---
-        # A session can emit several (a background task wakes it for another
-        # turn), and each reports only its own segment, so they add up.
-        if msg_type == "result":
-            usage = obj.get("usage", {})
-            result_totals[0] += obj.get("num_turns", 0)
-            result_totals[1] += obj.get("duration_ms", 0)
-            result_totals[2] += usage.get("input_tokens", 0)
-            result_totals[3] += usage.get("output_tokens", 0)
-            saw_result = True
-            continue
-
-        # --- Assistant message: text + tool_use blocks ---
-        if msg_type == "assistant" and "message" in obj:
-            message = obj["message"]
-            if isinstance(message, dict):
-                for block in message.get("content", []):
-                    if not isinstance(block, dict):
-                        continue
-
-                    if block.get("type") == "text":
-                        events.assistant_messages.append(block["text"])
-
-                    elif block.get("type") == "tool_use":
-                        tool_id = block.get("id", "")
-                        if tool_id in seen_tool_ids:
-                            continue
-                        seen_tool_ids.add(tool_id)
-
-                        tool_name = block.get("name", "")
-                        tool_input = block.get("input", {})
-                        idx = len(events.tool_calls)
-                        tool_id_to_index[tool_id] = idx
-                        events.tool_calls.append({
-                            "id": tool_id,
-                            "name": tool_name,
-                            "input": tool_input,
-                        })
-
-                        _process_tool_call(events, tool_name, tool_input)
-
-                events.num_turns += 1
-
-            elif isinstance(message, str):
-                events.assistant_messages.append(message)
-                events.num_turns += 1
-
-        # --- User message: tool_result blocks ---
-        if msg_type == "user" and "message" in obj:
-            message = obj["message"]
-            if isinstance(message, dict):
-                for block in message.get("content", []):
-                    if isinstance(block, dict) and block.get("type") == "tool_result":
-                        tool_use_id = block.get("tool_use_id", "")
-                        if tool_use_id:
-                            events.tool_results[tool_use_id] = block
-
-    if saw_result:
-        events.num_turns, events.duration_ms, events.input_tokens, events.output_tokens = result_totals
-
-    # Extract teamcity commands from all text
-    full = events.full_text
-    events.commands_mentioned = extract_teamcity_commands(full)
-
-    return events
 
 
 def _process_tool_call(events: ClaudeEvents, name: str, inp: dict) -> None:
@@ -229,6 +142,9 @@ def extract_events_atif(trajectory: dict) -> ClaudeEvents:
                 _process_tool_call(events, "Bash", {"command": _shell_command(args)})
             else:
                 _process_tool_call(events, name, args)
+        for res in (step.get("observation") or {}).get("results") or []:
+            if call_id := res.get("source_call_id"):
+                events.tool_results[call_id] = {"content": [{"type": "text", "text": _text(res.get("content"))}]}
     final = trajectory.get("final_metrics") or {}
     events.input_tokens = final.get("total_prompt_tokens") or 0
     events.output_tokens = final.get("total_completion_tokens") or 0
