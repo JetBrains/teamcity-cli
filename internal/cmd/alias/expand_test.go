@@ -2,6 +2,7 @@ package alias
 
 import (
 	"bytes"
+	"errors"
 	"runtime"
 	"strings"
 	"testing"
@@ -46,6 +47,8 @@ func TestExpandPositionalArgs(t *testing.T) {
 		{"arg with spaces embedded in flag", "run list --user=$1", []string{"a b"}, []string{"run", "list", "--user=a b"}},
 		{"arg with single quote does not break parsing", "run view $1", []string{"O'Brien"}, []string{"run", "view", "O'Brien"}},
 		{"quoted placeholder keeps arg as one token", `run view "$1"`, []string{"my build"}, []string{"run", "view", "my build"}},
+		{"arg value is not rescanned for placeholders", "run start $2 --branch $1", []string{"main", "Cfg_$1"}, []string{"run", "start", "Cfg_$1", "--branch", "main"}},
+		{"out-of-range double-digit placeholder stays literal", "run view $10", []string{"a"}, []string{"run", "view", "$10", "a"}},
 	}
 
 	for _, tt := range tests {
@@ -55,17 +58,6 @@ func TestExpandPositionalArgs(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-func TestExpandShellArgsQuotesUserInput(t *testing.T) {
-	expansion := expandShellArgs("echo $1", []string{"hello world"})
-	assert.Equal(t, `echo "hello world"`, expansion)
-
-	expansion = expandShellArgs("echo $1", []string{"it's a test"})
-	assert.Equal(t, `echo "it\'s a test"`, expansion)
-
-	expansion = expandShellArgs("echo $1", []string{"; rm -rf /"})
-	assert.Equal(t, `echo "\; rm -rf /"`, expansion)
 }
 
 func TestAwesomeAliasesExpand(t *testing.T) {
@@ -109,4 +101,35 @@ func TestIsHelpArg(t *testing.T) {
 	assert.True(t, hasHelpFlag([]string{"foo", "--help"}))
 	assert.False(t, hasHelpFlag([]string{"foo", "bar"}))
 	assert.False(t, hasHelpFlag(nil))
+}
+
+// Arguments reach sh verbatim: spaces, quotes, globs and "$1" are neither escaped nor re-substituted.
+func TestShellAliasPassesArgsVerbatim(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires sh")
+	}
+	var out, errOut bytes.Buffer
+	f := &cmdutil.Factory{
+		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &out, ErrOut: &errOut},
+		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
+	}
+	cmd := newShellAliasCmd(f, "show", `printf '%s|' "$1" "$2" "$3"`)
+	require.NoError(t, cmd.RunE(cmd, []string{"it's ok", "50% *off* (#1)", "$1"}), "stderr=%q", errOut.String())
+	assert.Equal(t, "it's ok|50% *off* (#1)|$1|", out.String())
+}
+
+// Shell alias exit status reaches main as *cmdutil.ExitError.
+func TestShellAliasPropagatesExitCode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("requires sh")
+	}
+	f := &cmdutil.Factory{
+		IOStreams: &cmdutil.IOStreams{In: strings.NewReader(""), Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
+		Printer:   &output.Printer{Out: &bytes.Buffer{}, ErrOut: &bytes.Buffer{}},
+	}
+	cmd := newShellAliasCmd(f, "fail", "exit 3")
+	err := cmd.RunE(cmd, nil)
+	ee, ok := errors.AsType[*cmdutil.ExitError](err)
+	require.True(t, ok, "got %T: %v", err, err)
+	assert.Equal(t, 3, ee.Code)
 }

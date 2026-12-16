@@ -4,8 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"slices"
-	"strings"
+	"strconv"
 
 	"github.com/JetBrains/teamcity-cli/internal/cmdutil"
 	"github.com/JetBrains/teamcity-cli/internal/config"
@@ -91,17 +92,35 @@ func newShellAliasCmd(f *cmdutil.Factory, name, expansion string) *cobra.Command
 				_, _ = fmt.Fprintf(f.Printer.Out, "Shell alias for %q\n", expansion)
 				return nil
 			}
-			expanded := expandShellArgs(expansion, args)
 			output.StopSpinner() // the subprocess writes to the raw fds, never through the spinner-clearing stopWriter
+			// Args go in as positional parameters ($0 is the alias name), so sh expands $1 with its own quoting rules.
 			//nolint:gosec // shell aliases are user-defined, intentional shell execution
-			c := exec.Command("sh", "-c", expanded)
+			c := exec.Command("sh", append([]string{"-c", expansion, name}, args...)...)
 			// IOStreams, not Printer: Printer wraps stdout/stderr in a non-*os.File writer, which makes os/exec substitute pipes and the subprocess lose the TTY (no color/width, risk of Wait hanging on inherited pipe fds).
 			c.Stdin = f.IOStreams.In
 			c.Stdout = f.IOStreams.Out
 			c.Stderr = f.IOStreams.ErrOut
-			return c.Run()
+			err := c.Run()
+			if ee, ok := errors.AsType[*exec.ExitError](err); ok {
+				return &cmdutil.ExitError{Code: max(ee.ExitCode(), 1)} // -1 when killed by a signal
+			}
+			return err
 		},
 	}
+}
+
+var placeholderRE = regexp.MustCompile(`\$[1-9][0-9]*`)
+
+// substitute replaces in-range $N placeholders in one left-to-right pass, so substituted text is never rescanned.
+func substitute(s string, args []string, used []bool) string {
+	return placeholderRE.ReplaceAllStringFunc(s, func(m string) string {
+		k, err := strconv.Atoi(m[1:])
+		if err != nil || k > len(args) {
+			return m
+		}
+		used[k-1] = true
+		return args[k-1]
+	})
 }
 
 func expandArgs(expansion string, args []string) ([]string, error) {
@@ -111,14 +130,7 @@ func expandArgs(expansion string, args []string) ([]string, error) {
 	}
 	used := make([]bool, len(args))
 	for i, tok := range tokens {
-		for j := len(args) - 1; j >= 0; j-- {
-			placeholder := fmt.Sprintf("$%d", j+1)
-			if strings.Contains(tok, placeholder) {
-				tok = strings.ReplaceAll(tok, placeholder, args[j])
-				used[j] = true
-			}
-		}
-		tokens[i] = tok
+		tokens[i] = substitute(tok, args, used)
 	}
 	for j, u := range used {
 		if !u {
@@ -126,14 +138,6 @@ func expandArgs(expansion string, args []string) ([]string, error) {
 		}
 	}
 	return tokens, nil
-}
-
-func expandShellArgs(expansion string, args []string) string {
-	for i := len(args) - 1; i >= 0; i-- {
-		placeholder := fmt.Sprintf("$%d", i+1)
-		expansion = strings.ReplaceAll(expansion, placeholder, shellwords.QuotePosix(args[i]))
-	}
-	return expansion
 }
 
 func hasHelpFlag(args []string) bool {
