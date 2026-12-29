@@ -141,8 +141,8 @@ func TestClassifyError_PermissionAuthSource(t *testing.T) {
 		{api.AuthSourceEnv, "TEAMCITY_TOKEN"},
 		{api.AuthSourceBuild, "Build-level credentials can't be widened"},
 		{api.AuthSourceGuest, "Guest access lacks"},
-		{api.AuthSourceManual, "Generate a new access token"},
-		{api.AuthSourceUnknown, "Generate a new access token"},
+		{api.AuthSourceManual, "then run 'teamcity auth login --token <token>'"},
+		{api.AuthSourceUnknown, "then run 'teamcity auth login --token <token>'"},
 	}
 	for _, tc := range cases {
 		t.Run(string(tc.src), func(t *testing.T) {
