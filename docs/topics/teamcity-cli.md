@@ -317,7 +317,7 @@ Definitions of CLI terms and how they map to TeamCity concepts
 <tr>
 <td>
 
-[Anonymous usage statistics](teamcity-cli-analytics.md)
+[Usage statistics](teamcity-cli-analytics.md)
 
 </td>
 <td>
