@@ -1,4 +1,4 @@
-[//]: # (title: Anonymous usage statistics)
+[//]: # (title: Usage statistics)
 
 <show-structure for="chapter" depth="2"/>
 
@@ -49,15 +49,17 @@ TeamCity CLI sends anonymous usage statistics to JetBrains to show which command
 
 **Nothing in the CLI usage statistics can be used to identify you, your organization, your servers, or your repositories.** Every value goes through a published enum or numeric validator before it leaves your machine, so strings cannot be sent by accident.
 
-## Server-side statistics collection
+## Server-side statistics collection for the `onboard` command
 
-While `teamcity onboard` runs, it triggers server-side usage statistics collection of the following data:
+The `teamcity onboard` command uses your local AI agent to set up a pipeline in TeamCity on your behalf. During the command's execution, the following data is sent to the TeamCity server:
 
-- That you logged in.
+- That the CLI was successfully authenticated.
 - The ID of each pipeline the agent creates with `teamcity pipeline create`, and whether the repository is your own or a sample (`own` or `demo`).
-- The ID of each run the agent starts with `teamcity run start`, and the repository type (`own` or `demo`).
+- The ID of each run the agent starts with `teamcity run start`, and whether the repository is your own or a sample (`own` or `demo`).
 
-The server records these statistics in accordance with the usage statistics collection consent given on the server side. The CLI does not trigger this collection when you opt out as described below.
+The server records this data in its own usage statistics, with your TeamCity user ID, only if usage statistics collection is enabled on the server. On TeamCity Cloud, if you haven't consented to usage statistics collection at the user level, the server records it without your user ID.
+
+The CLI sends this data only while `teamcity onboard` runs, and not at all if you opt out of CLI usage statistics as described below.
 
 ## How to opt out
 
