@@ -62,7 +62,7 @@ func allAIAgents() []string {
 
 // allSkills enumerates the skills the CLI bundles from teamcity-skills.
 func allSkills() []string {
-	return []string{"teamcity-cli", "migrate-to-teamcity", "teamcity-onboard", "teamcity-migrate-remaining-gha", "other"}
+	return []string{"teamcity-cli", "migrate-to-teamcity", "teamcity-onboard", "teamcity-migrate-remaining-gha", "teamcity-diagnostics", "other"}
 }
 
 // NormalizeSkill returns the wire-safe value for a bundled skill name; unknown → "other".

@@ -7,6 +7,7 @@ import (
 
 	migratesk "github.com/JetBrains/teamcity-skills/skills/migrate-to-teamcity"
 	teamcityclisk "github.com/JetBrains/teamcity-skills/skills/teamcity-cli"
+	diagnosticssk "github.com/JetBrains/teamcity-skills/skills/teamcity-diagnostics"
 	remainingghask "github.com/JetBrains/teamcity-skills/skills/teamcity-migrate-remaining-gha"
 	onboardsk "github.com/JetBrains/teamcity-skills/skills/teamcity-onboard"
 	"github.com/tiulpin/instill"
@@ -21,7 +22,7 @@ import (
 // returns fs.SkipDir once it finds one, which would end the walk after the
 // first skill — and merging by path would collide the two SKILL.md files
 // anyway.
-var skillFilesystems = []fs.FS{teamcityclisk.FS, migratesk.FS, onboardsk.FS, remainingghask.FS}
+var skillFilesystems = []fs.FS{teamcityclisk.FS, migratesk.FS, onboardsk.FS, remainingghask.FS, diagnosticssk.FS}
 
 // ListSkills returns metadata for every skill bundled with this build.
 func ListSkills() []instill.SkillMeta {
